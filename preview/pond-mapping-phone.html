@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BlueTrace · Farmer app preview</title>
+  <link rel="icon" href="favicon.png">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#edf5f6;color:#12212b;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    main{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:72px;padding:32px}
+    aside{width:300px}small{font-weight:750;letter-spacing:.12em;color:#0c6078}h1{font-size:38px;line-height:1.12;letter-spacing:-1.2px;margin:16px 0}p,li{font-size:15px;line-height:1.7;color:#536c78}ol{padding-left:22px;margin:26px 0}li{margin:12px 0}strong{color:#12212b}a{color:#0c6078;text-underline-offset:4px}
+    .phone{width:406px;height:min(872px,calc(100dvh - 64px));min-height:580px;border:8px solid #12212b;border-radius:34px;overflow:hidden;background:#fff;box-shadow:0 24px 80px #173c4c22;flex-shrink:0}
+    iframe{border:0;width:100%;height:100%;display:block}.note{font-size:12px;margin-top:24px}
+    @media(max-width:850px){main{gap:24px;padding:16px}aside{width:240px}h1{font-size:30px}.phone{height:calc(100dvh - 32px)}}
+    @media(max-width:680px){main{padding:0;min-height:0}aside{display:none}.phone{width:100%;height:100dvh;min-height:0;border:0;border-radius:0;box-shadow:none}}
+  </style>
+</head>
+<body>
+  <main>
+    <aside>
+      <small>AQUALEDGER / MOBILE PREVIEW</small>
+      <h1>Your seed.<br>Every pond traced.</h1>
+      <p>This is the working app at phone size. Try the hatchery purchase flow or keep records with another supplier.</p>
+      <ol>
+        <li>Create and map a pond. No PL details needed yet.</li>
+        <li>Open <strong>My PL purchases</strong>, then select a hatchery and record the PL collected.</li>
+        <li>Try the labelled demo hatchery acceptance, then <strong>Stock my ponds</strong>.</li>
+      </ol>
+      <p><a href="./#/farmer/home" target="_blank" rel="noopener">Open the app in a full window ↗</a></p>
+      <p class="note">Demo mode · Records are saved in this browser.<br>Purchase confirmation does not activate replacement coverage.</p>
+    </aside>
+    <div class="phone"><iframe src="./#/farmer/home" title="BlueTrace mobile app" allow="geolocation"></iframe></div>
+  </main>
+</body>
+</html>

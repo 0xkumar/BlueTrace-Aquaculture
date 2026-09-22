@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BlueTrace · Complete farmer journey</title>
+  <link rel="icon" href="favicon.png">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#edf5f6;color:#12212b;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    main{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:64px;padding:28px}.guide{width:340px;max-height:calc(100dvh - 56px);overflow:auto;padding-right:8px}small{font-weight:800;letter-spacing:.12em;color:#0c6078}h1{font-size:36px;line-height:1.1;letter-spacing:-1px;margin:14px 0}p,li{font-size:14px;line-height:1.55;color:#536c78}ol{padding-left:22px}li{margin:9px 0}strong{color:#12212b}.phone{width:406px;height:min(872px,calc(100dvh - 56px));min-height:580px;border:8px solid #12212b;border-radius:34px;overflow:hidden;background:#fff;box-shadow:0 24px 80px #173c4c22;flex-shrink:0}iframe{border:0;width:100%;height:100%;display:block}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}button,a.button{border:0;border-radius:12px;padding:11px 14px;font-weight:750;font-size:13px;cursor:pointer;text-decoration:none}.primary{background:#0c6078;color:#fff}.secondary{background:#fff;color:#0c6078;border:1px solid #bad0d7!important}.note{font-size:12px;margin-top:18px}
+    @media(max-width:850px){main{gap:22px;padding:16px}.guide{width:260px}h1{font-size:29px}.phone{height:calc(100dvh - 32px)}}
+    @media(max-width:680px){main{padding:0;min-height:0}.guide{display:none}.phone{width:100%;height:100dvh;min-height:0;border:0;border-radius:0;box-shadow:none}}
+  </style>
+</head>
+<body>
+  <main>
+    <section class="guide">
+      <small>COMPLETE FARMER DEMO</small>
+      <h1>Start with sign-in.<br>Finish with daily records.</h1>
+      <p>Use any demo mobile number and OTP <strong>123456</strong>.</p>
+      <ol>
+        <li>Sign in and choose <strong>Farmer / Farm Owner</strong>.</li>
+        <li>Enter your name, farm name and farm location.</li>
+        <li>Create a pond, select the farm and draw its satellite boundary.</li>
+        <li>Open <strong>My PL Purchases</strong> and select a listed hatchery.</li>
+        <li>Enter purchased PL, bonus PL and an optional price. Send the request.</li>
+        <li>Use the labelled <strong>Demo: Hatchery Accepts</strong> action.</li>
+        <li>Select <strong>Stock My Ponds</strong>, choose the pond and confirm stocking.</li>
+        <li>Open the pond to review <strong>Seed Sources</strong> or add daily feed and applications.</li>
+      </ol>
+      <div class="actions">
+        <button class="primary" id="reset">Reset & start again</button>
+        <a class="button secondary" href="./#/login" target="_blank" rel="noopener">Full window ↗</a>
+      </div>
+      <p class="note">Demo records stay only in this browser. Reset removes BlueTrace demo ponds, purchases and stocking records. Replacement coverage is not activated.</p>
+    </section>
+    <div class="phone"><iframe id="app" src="./#/login" title="BlueTrace complete farmer journey" allow="geolocation"></iframe></div>
+  </main>
+  <script>
+    document.getElementById('reset').addEventListener('click',()=>{
+      [
+        'flutter.aqualedger.demo.ponds.v1',
+        'flutter.aqualedger.demo.seed.purchases.v1',
+        'flutter.aqualedger.demo.seed.stocks.v1',
+        'flutter.aqualedger.demo.farm.v1',
+        'flutter.aqualedger.demo.hatchery.application.v1'
+      ].forEach(key=>localStorage.removeItem(key));
+      const app=document.getElementById('app');
+      app.src='./#/login?reset='+Date.now();
+    });
+  </script>
+</body>
+</html>

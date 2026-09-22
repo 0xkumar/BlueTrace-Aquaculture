@@ -1,0 +1,6 @@
+{
+  "name": "@aqualedger/domain-rules",
+  "private": true,
+  "type": "module",
+  "exports": "./src/calculations.mjs"
+}

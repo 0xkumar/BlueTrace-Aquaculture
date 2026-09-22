@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BlueTrace · Hatchery workflow</title>
+  <link rel="icon" href="favicon.png">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#edf5f6;color:#12212b;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:56px;padding:28px}.guide{width:370px;max-height:calc(100dvh - 56px);overflow:auto;padding-right:8px}small{font-weight:850;letter-spacing:.12em;color:#0c6078}h1{font-size:36px;line-height:1.08;letter-spacing:-1px;margin:14px 0}p,li{font-size:14px;line-height:1.55;color:#536c78}ol{padding-left:22px}li{margin:8px 0}strong{color:#12212b}.phone{width:406px;height:min(872px,calc(100dvh - 56px));min-height:580px;border:8px solid #12212b;border-radius:34px;overflow:hidden;background:#fff;box-shadow:0 24px 80px #173c4c22;flex-shrink:0}iframe{border:0;width:100%;height:100%;display:block}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}button,a.button{border:0;border-radius:12px;padding:11px 12px;font-weight:780;font-size:12px;cursor:pointer;text-decoration:none;text-align:center}.primary{background:#0c6078;color:#fff}.secondary{background:#fff;color:#0c6078;border:1px solid #bad0d7!important}.note{font-size:12px;margin-top:16px}
+    @media(max-width:850px){main{gap:20px;padding:16px}.guide{width:280px}h1{font-size:29px}.phone{height:calc(100dvh - 32px)}}@media(max-width:680px){main{padding:0;min-height:0}.guide{display:none}.phone{width:100%;height:100dvh;min-height:0;border:0;border-radius:0;box-shadow:none}}
+  </style>
+</head>
+<body>
+  <main>
+    <section class="guide">
+      <small>HATCHERY + FARMER DEMO</small>
+      <h1>Approval first.<br>Mutual confirmation next.</h1>
+      <p>Use any mobile number and demo OTP <strong>123456</strong>.</p>
+      <ol>
+        <li>Choose <strong>Hatchery</strong> and submit name, contact, place, mobile and species.</li>
+        <li>The account stays on <strong>Waiting for admin review</strong>; it is not visible to farmers.</li>
+        <li>Tap <strong>Demo: admin approves</strong> to preview your super-admin decision.</li>
+        <li>Open the hatchery workspace and set current seed availability.</li>
+        <li>Switch to the farmer view, choose a listed hatchery and enter purchased PL, bonus PL and optional price.</li>
+        <li>Switch to <strong>Hatchery requests</strong> and accept the farmer’s purchase.</li>
+      </ol>
+      <div class="actions">
+        <button class="primary" data-route="/login">Start registration</button>
+        <button class="secondary" data-route="/farmer/seed-purchases">Farmer purchases</button>
+        <button class="secondary" data-route="/hatchery/agreements">Hatchery requests</button>
+        <button class="secondary" id="reset">Reset demo</button>
+      </div>
+      <p class="note">The demo approval button exists only in demo mode. In a connected deployment, only your Admin Console can approve or reject hatcheries.</p>
+    </section>
+    <div class="phone"><iframe id="app" src="./#/login" title="BlueTrace hatchery workflow"></iframe></div>
+  </main>
+  <script>
+    const app=document.getElementById('app');
+    document.querySelectorAll('[data-route]').forEach(button=>button.addEventListener('click',()=>app.src='./#'+button.dataset.route));
+    document.getElementById('reset').addEventListener('click',()=>{
+      Object.keys(localStorage).filter(key=>key.includes('aqualedger.demo.')).forEach(key=>localStorage.removeItem(key));
+      app.src='./#/login?reset='+Date.now();
+    });
+  </script>
+</body>
+</html>

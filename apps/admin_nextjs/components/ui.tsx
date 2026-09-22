@@ -1,0 +1,5 @@
+export function Metric({label,value,detail,tone='normal'}:{label:string;value:string;detail:string;tone?:string}){return <div className={`metric metric-${tone}`}><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>}
+export function Status({children,tone='neutral'}:{children:React.ReactNode;tone?:'neutral'|'good'|'warning'|'danger'}){return <span className={`status status-${tone}`}>{tone==='good'?'✓ ':tone==='warning'?'! ':''}{children}</span>}
+export function PageHeader({title,description,children}:{title:string;description:string;children?:React.ReactNode}){return <div className="page-head"><div><h1>{title}</h1><p>{description}</p></div><div className="page-actions">{children}</div></div>}
+export function PrimaryButton({children,type='button'}:{children:React.ReactNode;type?:'button'|'submit'}){return <button type={type} className="button button-primary">{children}</button>}
+export function SecondaryButton({children}:{children:React.ReactNode}){return <button className="button button-secondary">{children}</button>}

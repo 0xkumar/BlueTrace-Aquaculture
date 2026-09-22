@@ -1,0 +1,2 @@
+import { LoginForm } from './login-form';
+export default function Login(){return <main className="login-wrap"><section className="login-brand"><div><span className="brand-mark">A</span><h1>Operate the platform without losing sight of the farm.</h1><p>Manage master data, marketplace trust, exceptions, audits and release safety from one deliberately calm workspace.</p></div></section><section className="login-panel"><LoginForm/></section></main>}

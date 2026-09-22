@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+build/
+node_modules/
+.next/
+coverage/
+*.log
+.DS_Store
+supabase/.branches/
+supabase/.temp/

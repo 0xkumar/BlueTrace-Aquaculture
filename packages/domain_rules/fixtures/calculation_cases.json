@@ -1,0 +1,34 @@
+{
+  "count_to_abw": [
+    {
+      "count": 50,
+      "expected_abw_g": 20
+    },
+    {
+      "count": 40,
+      "expected_abw_g": 25
+    }
+  ],
+  "biomass": [
+    {
+      "population": 180000,
+      "abw_g": 20,
+      "expected_kg": 3600
+    }
+  ],
+  "demo_feed_rule_examples": [
+    {
+      "biomass_kg": 3600,
+      "feed_percent": 3.5,
+      "expected_kg": 126,
+      "note": "Blueprint demonstration only; not a production Vannamei/Tiger rule table."
+    }
+  ],
+  "harvest": [
+    {
+      "weight_kg": 3820,
+      "price_per_kg": 410,
+      "expected_revenue": 1566200
+    }
+  ]
+}
