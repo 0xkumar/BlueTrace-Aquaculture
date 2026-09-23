@@ -77,6 +77,24 @@ void main() {
     expect(find.text('Close BlueTrace?'), findsNothing);
   });
 
+  testWidgets('hatchery purchase list and detail keep bottom navigation', (
+    tester,
+  ) async {
+    await open(tester, '/hatchery/agreements');
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('PL purchases'), findsWidgets);
+
+    await open(tester, '/hatchery/agreement/test-id');
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Availability'), findsOneWidget);
+    expect(find.text('Reviews'), findsOneWidget);
+  });
+
+  testWidgets('hatchery profile offers logout', (tester) async {
+    await open(tester, '/hatchery/profile');
+    expect(find.widgetWithText(OutlinedButton, 'Log out'), findsOneWidget);
+  });
+
   testWidgets('onboarding arrow returns to role selection', (tester) async {
     await open(tester, '/role');
     await tester.tap(find.text('Hatchery'));

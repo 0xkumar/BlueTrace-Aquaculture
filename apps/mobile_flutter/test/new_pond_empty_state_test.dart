@@ -87,6 +87,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('farmer home promotions swipe from harvest to seed guarantee', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pondsProvider.overrideWith((ref) async => const []),
+          farmerIdentityProvider.overrideWith(
+            (ref) async => const FarmerIdentity(
+              name: 'Test Farmer',
+              farmName: 'Test Farm',
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AquaTheme.light,
+          home: const FarmerHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Best Harvest\nPrice').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(PageView), const Offset(-360, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('40-Day Seed\nGuarantee').hitTestable(), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName ==
+                'assets/images/seed-guarantee-banner.png',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('unstocked pond cannot open daily feed or applications', (
     tester,
   ) async {
@@ -174,6 +219,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, 'Add'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Demo catalog only'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.enterText(find.widgetWithText(TextField, 'Quantity'), '2');
     await tester.enterText(

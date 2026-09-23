@@ -9,6 +9,18 @@ export type PlatformSettings = {
 };
 export type OverviewData={activeFarms:number;activePonds:number;farmers:number;feedTodayKg:number;staleCounts:number;verifiedBuyers:number;verifiedHatcheries:number;pendingBuyers:number;pendingHatcheries:number;activeDeals:number};
 export type ApplicationCatalogRow={id:string;name:string;defaultUnit:string;priority:number;active:boolean};
+export type AdminAttentionCounts={pendingBuyerApplications:number;pendingHatcheryApplications:number};
+
+export async function loadAdminAttentionCounts():Promise<AdminAttentionCounts>{
+  if(!isSupabaseConfigured())return {pendingBuyerApplications:1,pendingHatcheryApplications:1};
+  const db=await createSupabaseServerClient();
+  const [buyers,hatcheries]=await Promise.all([
+    db.from('buyer_join_requests').select('*',{count:'exact',head:true}).eq('status','PENDING'),
+    db.from('hatchery_join_requests').select('*',{count:'exact',head:true}).eq('status','PENDING'),
+  ]);
+  const error=buyers.error??hatcheries.error;if(error)throw error;
+  return {pendingBuyerApplications:buyers.count??0,pendingHatcheryApplications:hatcheries.count??0};
+}
 
 export async function loadPlatformSettings(): Promise<PlatformSettings> {
   const fallback = {

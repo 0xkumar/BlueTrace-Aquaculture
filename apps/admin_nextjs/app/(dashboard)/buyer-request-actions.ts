@@ -32,7 +32,8 @@ export async function reviewBuyerRequest(
   });
   if (error) return {error: error.message};
   revalidatePath('/buyer-requests');
-  revalidatePath('/hatcheries');
+  revalidatePath('/buyers');
+  revalidatePath('/', 'layout');
   return {
     message: parsed.data.decision === 'approve'
       ? 'Buyer approved. Private harvest invitations are now enabled.'

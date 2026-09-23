@@ -126,6 +126,9 @@ class DailyFeedSession {
   }
 }
 
+String pondApplicationRecordedAtUtc([DateTime? now]) =>
+    (now ?? DateTime.now()).toUtc().toIso8601String();
+
 final appRepositoryProvider = Provider<AppRepository>((ref) {
   if (AppConfig.demoMode) return DemoAppRepository();
   return SupabaseAppRepository(Supabase.instance.client);
@@ -748,6 +751,7 @@ class SupabaseAppRepository implements AppRepository {
     await db.from('pond_application_entries').insert({
       'pond_id': pondId,
       'catalog_item_id': catalogItemId,
+      'application_date': pondApplicationRecordedAtUtc(),
       'display_name_snapshot': displayName,
       'quantity': quantity,
       'unit': unit,
@@ -1579,7 +1583,7 @@ class DemoAppRepository implements AppRepository {
     rows.add({
       'pond_id': pondId,
       'catalog_item_id': catalogItemId,
-      'application_date': DateTime.now().toUtc().toIso8601String(),
+      'application_date': pondApplicationRecordedAtUtc(),
       'display_name': displayName,
       'quantity': quantity,
       'unit': unit,

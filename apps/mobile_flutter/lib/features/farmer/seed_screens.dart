@@ -8,6 +8,7 @@ import '../../core/config/app_config.dart';
 import '../../core/data/seed_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/role_nav.dart';
 import 'farmer_screens.dart'
     show pondsProvider, hatcheriesProvider, seedAgreementsProvider;
 
@@ -41,6 +42,9 @@ class SeedPurchasesScreen extends ConsumerWidget {
         tooltip: 'Refresh purchases',
       ),
     ],
+    bottomNavigationBar: hatchery
+        ? const RoleNav(role: 'hatchery', index: 2)
+        : null,
     child: RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(seedPurchasesProvider);
@@ -100,7 +104,9 @@ class SeedPurchasesScreen extends ConsumerWidget {
                                   '${pl(p.purchased + p.bonus)} PL · ${p.species == Species.tiger ? 'Tiger' : 'Vannamei'}',
                                 ),
                                 Text(
-                                  '${p.farmName} · Collected ${p.date}',
+                                  hatchery
+                                      ? 'Collected ${p.date} · ${p.amount == null ? 'Price not recorded' : money(p.amount!)}'
+                                      : '${p.farmName} · Collected ${p.date}',
                                   style: const TextStyle(
                                     color: AquaColors.muted,
                                   ),
@@ -462,7 +468,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Sending confirms these purchase details, not replacement coverage. If details are incorrect, the hatchery can decline with a reason and you can submit a corrected request.',
+            'Sending confirms these purchase details. Guarantee eligibility and replacement claims are reviewed separately. If details are incorrect, the hatchery can decline with a reason and you can submit a corrected request.',
           ),
           if (error != null) _SeedError(error!, null),
           const SizedBox(height: 18),
@@ -555,6 +561,9 @@ class _SeedPurchaseDetailScreenState
         tooltip: 'Refresh purchase',
       ),
     ],
+    bottomNavigationBar: widget.hatchery
+        ? const RoleNav(role: 'hatchery', index: 2)
+        : null,
     child: ref
         .watch(seedPurchasesProvider)
         .when(
@@ -622,7 +631,7 @@ class _SeedPurchaseDetailScreenState
                   _SeedError('Hatchery response: ${p.reason}', null),
                 const SizedBox(height: 12),
                 const Text(
-                  'Confirming a purchase records where your PL came from. It does not activate replacement coverage. Replacement program terms have not been configured yet.',
+                  'Verified hatchery purchases may qualify for the 40-day seed guarantee. This source record does not by itself approve a replacement claim; eligibility and evidence are reviewed separately.',
                 ),
                 if (p.needsReconciliation)
                   const _SeedError(

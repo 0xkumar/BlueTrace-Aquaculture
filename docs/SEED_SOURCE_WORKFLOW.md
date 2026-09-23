@@ -60,10 +60,12 @@ and database RLS apply. A mobile browser's local demo records are not mirrored i
 
 ## Explicit limits
 
-This implements purchase confirmation and source traceability, **not a replacement claim program**.
-No 40-day coverage, disease eligibility, bonus entitlement, claim approval or replacement issue is activated.
-The UI clearly says coverage is not configured. Before implementing those functions, define:
-coverage start/expiry, qualifying evidence, bonus eligibility, partial/mixed-source losses,
+The farmer home promotes the 40-day seed guarantee for eligible verified-hatchery
+PL and links farmers to their purchase records. Purchase confirmation and source
+traceability do not automatically approve a replacement claim. In-app claim
+intake, evidence review, approval and replacement issuance are not implemented in
+this release and must be handled by BlueTrace operations. Before automating them,
+define qualifying evidence, bonus eligibility, partial/mixed-source losses,
 approver/supplier responsibilities and whether replacements receive new coverage.
 
 Multiple sources in one pond crop are intentionally not supported. This keeps the

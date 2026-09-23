@@ -7,6 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('application timestamp fallback normalizes offset time to UTC', () {
+    final instant = DateTime.parse('2026-09-23T23:30:00+05:30');
+    expect(pondApplicationRecordedAtUtc(instant), '2026-09-23T18:00:00.000Z');
+  });
+
   test(
     'demo pond applications store UTC and return device-local time',
     () async {

@@ -33,6 +33,7 @@ export async function reviewHatcheryRequest(
   if (error) return {error: error.message};
   revalidatePath('/hatchery-requests');
   revalidatePath('/hatcheries');
+  revalidatePath('/', 'layout');
   return {
     message: parsed.data.decision === 'approve'
       ? 'Hatchery approved and published to farmers.'

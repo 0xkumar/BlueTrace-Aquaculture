@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'harvest_contact.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,8 +96,9 @@ class FarmerHomeScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
-            _HarvestPriceBanner(
-              onTap: () => context.push('/farmer/harvest-support'),
+            _FarmerPromoCarousel(
+              onHarvestTap: () => context.push('/farmer/harvest-support'),
+              onSeedGuaranteeTap: () => context.push('/farmer/seed-purchases'),
             ),
             const SizedBox(height: 12),
             ponds.when(
@@ -206,6 +209,82 @@ String _greetingFor(DateTime time) => switch (time.hour) {
   _ => 'Good evening',
 };
 
+class _FarmerPromoCarousel extends StatefulWidget {
+  const _FarmerPromoCarousel({
+    required this.onHarvestTap,
+    required this.onSeedGuaranteeTap,
+  });
+
+  final VoidCallback onHarvestTap;
+  final VoidCallback onSeedGuaranteeTap;
+
+  @override
+  State<_FarmerPromoCarousel> createState() => _FarmerPromoCarouselState();
+}
+
+class _FarmerPromoCarouselState extends State<_FarmerPromoCarousel> {
+  final controller = PageController();
+  Timer? timer;
+  int page = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !controller.hasClients) return;
+      controller.animateToPage(
+        page == 0 ? 1 : 0,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      SizedBox(
+        height: 166,
+        child: PageView(
+          controller: controller,
+          onPageChanged: (value) => setState(() => page = value),
+          children: [
+            _HarvestPriceBanner(onTap: widget.onHarvestTap),
+            _SeedGuaranteeBanner(onTap: widget.onSeedGuaranteeTap),
+          ],
+        ),
+      ),
+      const SizedBox(height: 8),
+      Semantics(
+        label: 'Promotion ${page + 1} of 2',
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            2,
+            (index) => AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: index == page ? 18 : 7,
+              height: 7,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                color: index == page ? AquaColors.brand : AquaColors.line,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 class _HarvestPriceBanner extends StatelessWidget {
   const _HarvestPriceBanner({required this.onTap});
   final VoidCallback onTap;
@@ -304,6 +383,128 @@ class _HarvestPriceBanner extends StatelessWidget {
                             Icon(
                               Icons.arrow_forward_rounded,
                               color: AquaColors.brand,
+                              size: 17,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SeedGuaranteeBanner extends StatelessWidget {
+  const _SeedGuaranteeBanner({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Learn about the 40-day seed guarantee for verified hatchery PL',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: const Color(0xFF07579B),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0xFF70B9DD), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                color: AquaColors.shadow,
+                blurRadius: 12,
+                offset: Offset(0, 5),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(23),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  'assets/images/seed-guarantee-banner.png',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0xF2063D78),
+                        Color(0xE6064A87),
+                        Color(0x82075191),
+                        Color(0x00075191),
+                      ],
+                      stops: [0, .45, .72, 1],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 16, 14),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 235),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'VERIFIED HATCHERY PL',
+                          style: TextStyle(
+                            color: Color(0xFFD7F2FF),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .7,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '40-Day Seed\nGuarantee',
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                height: .96,
+                              ),
+                        ),
+                        const SizedBox(height: 5),
+                        const Text(
+                          'Replacement support for eligible PL loss within 40 days. Terms apply.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color(0xFFE4F6FF),
+                            fontSize: 10.5,
+                            height: 1.18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View my PL purchases',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              color: Color(0xFFD7F2FF),
                               size: 17,
                             ),
                           ],
@@ -1625,12 +1826,17 @@ class _DailyRecordsScreenState extends ConsumerState<DailyRecordsScreen>
     );
   }
 
-  void _applicationSheet(BuildContext context) => showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (context) => _ApplicationSheet(pondId: widget.pondId),
-  );
+  Future<void> _applicationSheet(BuildContext context) async {
+    // The catalog may have changed in Admin since this screen was opened.
+    // Always start the sheet with a fresh platform/farm catalog query.
+    ref.invalidate(applicationCatalogProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => _ApplicationSheet(pondId: widget.pondId),
+    );
+  }
 
   void _countSheet(BuildContext context) => showModalBottomSheet(
     context: context,
@@ -1919,13 +2125,48 @@ class _ApplicationSheetState extends ConsumerState<_ApplicationSheet> {
             'Common applications are quick to pick; custom catalog items can be managed at farm level.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
+          if (AppConfig.demoMode) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AquaColors.warningSoft,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AquaColors.warning),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    color: AquaColors.warning,
+                    size: 20,
+                  ),
+                  SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'Demo catalog only. This build is not connected to Supabase, so applications added in Admin cannot appear here.',
+                      style: TextStyle(
+                        color: AquaColors.ink,
+                        fontSize: 12,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           catalog.when(
             data: (items) {
               if (items.isEmpty) {
-                return const Text(
-                  'No pond applications are available. Ask the BlueTrace admin to add one.',
-                  style: TextStyle(color: AquaColors.warning),
+                return Text(
+                  AppConfig.demoMode
+                      ? 'The demo catalog is unavailable. Restart the app and try again.'
+                      : 'No pond applications are available. Ask the BlueTrace admin to add one.',
+                  style: const TextStyle(color: AquaColors.warning),
                 );
               }
               if (selectedCatalogId == null) {
@@ -1955,9 +2196,20 @@ class _ApplicationSheetState extends ConsumerState<_ApplicationSheet> {
               );
             },
             loading: () => const LinearProgressIndicator(),
-            error: (value, _) => Text(
-              'Applications unavailable: $value',
-              style: const TextStyle(color: AquaColors.danger),
+            error: (value, _) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Applications unavailable: $value',
+                    style: const TextStyle(color: AquaColors.danger),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => ref.invalidate(applicationCatalogProvider),
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: 'Reload applications',
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),

@@ -21,6 +21,11 @@ flutter run \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
 ```
 
+The mobile app and Admin Console must use the same Supabase project. A plain
+`flutter run` starts the local demo repository; its sample pond-application
+catalog is intentionally isolated from applications created in Admin. Rebuild
+or restart the mobile app with the two values above after changing projects.
+
 Never ship a service-role key in the app. Before release, complete the platform-specific signing, deep-link, FCM/APNs, privacy, and store configuration documented in the monorepo production-readiness guide.
 
 ## Free test sign-in: email and Google

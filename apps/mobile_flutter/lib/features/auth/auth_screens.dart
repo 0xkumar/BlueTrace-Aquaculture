@@ -82,6 +82,19 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  String _friendlyAuthError(AuthException exception) {
+    final message = exception.message.toLowerCase();
+    if (message.contains('email rate limit') ||
+        message.contains('over_email_send_rate_limit')) {
+      return 'Too many sign-in emails were requested. Please wait up to an hour, then request one new link.';
+    }
+    if (message.contains('rate limit') ||
+        message.contains('too many requests')) {
+      return 'Too many sign-in attempts were made. Please wait a few minutes before trying again.';
+    }
+    return exception.message;
+  }
+
   Future<void> _sendEmailLink() async {
     final address = email.text.trim().toLowerCase();
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
@@ -99,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (mounted) setState(() => emailLinkSent = true);
     } on AuthException catch (e) {
-      if (mounted) setState(() => error = e.message);
+      if (mounted) setState(() => error = _friendlyAuthError(e));
     } catch (_) {
       if (mounted) {
         setState(
@@ -327,242 +340,643 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: AquaColors.brand,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Icon(
-                      Icons.water_drop_rounded,
-                      color: Colors.white,
-                      size: 32,
-                    ),
+    body: LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        return Stack(
+          children: [
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFE8F4EE),
+                      Color(0xFFF8FBF9),
+                      Color(0xFFE5F1ED),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 28),
-                Text(
-                  'Welcome to BlueTrace',
-                  style: Theme.of(context).textTheme.headlineLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your ponds, daily records and PL purchases—all in one place.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(color: AquaColors.muted),
-                ),
-                const SizedBox(height: 30),
-                Text(
-                  emailLinkSent
-                      ? 'Check your email'
-                      : otpSent
-                      ? 'Verify your number'
-                      : loginMethod == _LoginMethod.email
-                      ? 'Sign in with email'
-                      : 'Sign in with mobile',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 10),
-                if (AppConfig.hasSupabase && !otpSent && !emailLinkSent) ...[
-                  _LoginMethodPicker(
-                    value: loginMethod,
-                    onChanged: busy ? null : _chooseMethod,
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (emailLinkSent)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AquaColors.brandSoft,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+            ),
+            const Positioned(
+              top: -120,
+              right: -90,
+              child: _LoginBackdropOrb(size: 310, opacity: 0.10),
+            ),
+            const Positioned(
+              bottom: -100,
+              left: -80,
+              child: _LoginBackdropOrb(size: 250, opacity: 0.07),
+            ),
+            SafeArea(
+              child: wide
+                  ? Row(
                       children: [
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.mark_email_read_outlined,
-                              color: AquaColors.brand,
-                            ),
-                            SizedBox(width: 10),
-                            Text(
-                              'Secure sign-in link sent',
-                              style: TextStyle(fontWeight: FontWeight.w800),
-                            ),
-                          ],
+                        const Expanded(
+                          flex: 11,
+                          child: Padding(
+                            padding: EdgeInsets.all(48),
+                            child: _LoginBrand(compact: false),
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Open the email sent to ${email.text.trim()} on this device. BlueTrace will open automatically.',
+                        Expanded(
+                          flex: 9,
+                          child: Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                30,
+                                32,
+                                48,
+                                32,
+                              ),
+                              child: _buildLoginCard(context),
+                            ),
+                          ),
                         ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: busy
-                                ? null
-                                : () => setState(() => emailLinkSent = false),
-                            child: const Text('Use another email'),
+                      ],
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+                      child: Column(
+                        children: [
+                          const _LoginBrand(compact: true),
+                          const SizedBox(height: 22),
+                          _buildLoginCard(context),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _buildLoginCard(BuildContext context) {
+    final title = emailLinkSent
+        ? 'Check your inbox'
+        : otpSent
+        ? 'Enter your security code'
+        : 'Welcome back';
+    final detail = emailLinkSent
+        ? 'We sent a secure sign-in link to the address below.'
+        : otpSent
+        ? 'Use the six-digit code sent to your mobile number.'
+        : 'Sign in securely to continue to your BlueTrace workspace.';
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 470),
+      child: Container(
+        key: const ValueKey('login-card'),
+        padding: const EdgeInsets.all(28),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: Colors.white, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x24193C35),
+              blurRadius: 36,
+              offset: Offset(0, 18),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AquaColors.brandSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.lock_outline_rounded,
+                    color: AquaColors.brandStrong,
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                const Expanded(
+                  child: Text(
+                    'SECURE ACCOUNT ACCESS',
+                    style: TextStyle(
+                      color: AquaColors.brand,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            Text(title, style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 7),
+            Text(
+              detail,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(fontSize: 14.5),
+            ),
+            const SizedBox(height: 24),
+            if (emailLinkSent)
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AquaColors.successSoft,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFB9E2D1)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.mark_email_read_outlined,
+                          color: AquaColors.success,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Sign-in link sent',
+                            style: TextStyle(
+                              color: AquaColors.ink,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  )
-                else if (loginMethod == _LoginMethod.email)
-                  TextField(
-                    controller: email,
-                    enabled: !busy,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(
-                      labelText: 'Email address',
-                      hintText: 'farmer01@gmail.com',
+                    const SizedBox(height: 10),
+                    Text(
+                      email.text.trim(),
+                      style: const TextStyle(
+                        color: AquaColors.brandStrong,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  )
-                else if (!otpSent)
-                  TextField(
-                    controller: phone,
-                    enabled: !busy,
-                    keyboardType: TextInputType.phone,
-                    autofillHints: const [AutofillHints.telephoneNumber],
-                    decoration: const InputDecoration(
-                      labelText: 'Mobile number',
-                      hintText: '+91 98765 43210',
+                    const SizedBox(height: 7),
+                    const Text(
+                      'Open the newest email on this device. The link signs you in and opens your workspace.',
                     ),
-                  )
-                else ...[
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AquaColors.brandSoft,
-                      borderRadius: BorderRadius.circular(16),
+                    const SizedBox(height: 4),
+                    TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() => emailLinkSent = false),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('Use another email'),
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.sms_outlined, color: AquaColors.brand),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text('Code sent to $normalizedPhone')),
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => setState(() => otpSent = false),
-                          child: const Text('Change'),
+                  ],
+                ),
+              )
+            else if (loginMethod == _LoginMethod.email) ...[
+              TextField(
+                controller: email,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.email],
+                onSubmitted: busy ? null : (_) => _sendEmailLink(),
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  hintText: 'name@example.com',
+                  prefixIcon: Icon(Icons.alternate_email_rounded),
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: busy ? null : _sendEmailLink,
+                icon: busy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
                         ),
-                      ],
-                    ),
+                      )
+                    : const Icon(Icons.arrow_forward_rounded),
+                label: Text(
+                  busy ? 'Sending secure link&' : 'Continue with email',
+                ),
+              ),
+            ] else ...[
+              if (!otpSent)
+                TextField(
+                  controller: phone,
+                  enabled: !busy,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.telephoneNumber],
+                  onSubmitted: busy ? null : (_) => _sendOtp(),
+                  decoration: const InputDecoration(
+                    labelText: 'Mobile number',
+                    hintText: '+91 98765 43210',
+                    prefixIcon: Icon(Icons.phone_iphone_rounded),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: otpCode,
-                    enabled: !busy,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    maxLength: 6,
-                    decoration: const InputDecoration(
-                      labelText: '6-digit OTP',
-                      hintText: '123456',
-                      counterText: '',
-                    ),
+                )
+              else ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AquaColors.brandSoft,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                ],
-                if (error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    error!,
-                    style: const TextStyle(
+                  child: Row(
+                    children: [
+                      const Icon(Icons.sms_outlined, color: AquaColors.brand),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Code sent to $normalizedPhone')),
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() => otpSent = false),
+                        child: const Text('Change'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: otpCode,
+                  enabled: !busy,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  maxLength: 6,
+                  onSubmitted: busy ? null : (_) => _verifyOtp(),
+                  decoration: const InputDecoration(
+                    labelText: '6-digit OTP',
+                    hintText: '123456',
+                    counterText: '',
+                    prefixIcon: Icon(Icons.password_rounded),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: busy ? null : (otpSent ? _verifyOtp : _sendOtp),
+                icon: busy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        otpSent
+                            ? Icons.verified_user_outlined
+                            : Icons.arrow_forward_rounded,
+                      ),
+                label: Text(
+                  busy
+                      ? 'Please wait&'
+                      : (otpSent ? 'Verify & continue' : 'Send OTP'),
+                ),
+              ),
+              if (otpSent)
+                TextButton(
+                  onPressed: busy ? null : _sendOtp,
+                  child: const Text('Resend code'),
+                ),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: AquaColors.dangerSoft,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFF1BEC2)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
                       color: AquaColors.danger,
-                      fontWeight: FontWeight.w700,
+                      size: 20,
                     ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                if (!emailLinkSent)
-                  FilledButton(
-                    onPressed: busy
-                        ? null
-                        : loginMethod == _LoginMethod.email
-                        ? _sendEmailLink
-                        : (otpSent ? _verifyOtp : _sendOtp),
-                    child: Text(
-                      busy
-                          ? 'Please wait…'
-                          : loginMethod == _LoginMethod.email
-                          ? 'Email me a sign-in link'
-                          : (otpSent ? 'Verify & continue' : 'Send OTP'),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        error!,
+                        style: const TextStyle(
+                          color: AquaColors.danger,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+            ],
+            if (AppConfig.hasSupabase && !emailLinkSent) ...[
+              const SizedBox(height: 20),
+              const _LoginDivider(),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: busy ? null : _signInWithGoogle,
+                icon: const Text(
+                  'G',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF4285F4),
                   ),
-                if (otpSent)
-                  TextButton(
-                    onPressed: busy ? null : _sendOtp,
-                    child: const Text('Resend code'),
-                  ),
-                if (AppConfig.hasSupabase && !otpSent && !emailLinkSent) ...[
-                  const SizedBox(height: 18),
-                  const _LoginDivider(),
-                  const SizedBox(height: 18),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : _signInWithGoogle,
-                    icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
-                    label: const Text('Continue with Google'),
-                  ),
-                ],
-                if (AppConfig.demoMode) ...[
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Demo mode · use OTP 123456',
+                ),
+                label: const Text('Continue with Google'),
+              ),
+              const SizedBox(height: 9),
+              TextButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => _chooseMethod(
+                        loginMethod == _LoginMethod.email
+                            ? _LoginMethod.phone
+                            : _LoginMethod.email,
+                      ),
+                icon: Icon(
+                  loginMethod == _LoginMethod.email
+                      ? Icons.phone_iphone_rounded
+                      : Icons.mail_outline_rounded,
+                ),
+                label: Text(
+                  loginMethod == _LoginMethod.email
+                      ? 'Use mobile OTP instead'
+                      : 'Use an email link instead',
+                ),
+              ),
+            ],
+            if (AppConfig.demoMode) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Demo mode � use OTP 123456',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AquaColors.muted, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 18),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.shield_outlined, size: 15, color: AquaColors.muted),
+                SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Protected access for farmers, hatcheries and buyers',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AquaColors.muted, fontSize: 12),
+                    style: TextStyle(color: AquaColors.muted, fontSize: 11.5),
                   ),
-                ],
+                ),
               ],
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoginBackdropOrb extends StatelessWidget {
+  const _LoginBackdropOrb({required this.size, required this.opacity});
+  final double size, opacity;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AquaColors.brand.withValues(alpha: opacity),
+      ),
+    ),
+  );
+}
+
+class _LoginBrand extends StatelessWidget {
+  const _LoginBrand({required this.compact});
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: compact ? Alignment.centerLeft : Alignment.center,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 570),
+      child: Container(
+        padding: EdgeInsets.all(compact ? 4 : 42),
+        decoration: compact
+            ? null
+            : BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF174E42), Color(0xFF287562)],
+                ),
+                borderRadius: BorderRadius.circular(38),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x30174E42),
+                    blurRadius: 44,
+                    offset: Offset(0, 22),
+                  ),
+                ],
+              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: compact ? 52 : 62,
+                  height: compact ? 52 : 62,
+                  decoration: BoxDecoration(
+                    color: compact
+                        ? AquaColors.brand
+                        : Colors.white.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(compact ? 17 : 20),
+                    border: compact
+                        ? null
+                        : Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                  ),
+                  child: const Icon(
+                    Icons.water_drop_rounded,
+                    color: Colors.white,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Text(
+                  'BlueTrace',
+                  style: TextStyle(
+                    color: compact ? AquaColors.brandStrong : Colors.white,
+                    fontSize: compact ? 22 : 25,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: compact ? 19 : 42),
+            Text(
+              'Welcome to BlueTrace',
+              style: TextStyle(
+                color: compact ? AquaColors.ink : Colors.white,
+                fontSize: compact ? 30 : 44,
+                height: 1.05,
+                fontWeight: FontWeight.w900,
+                letterSpacing: compact ? -0.8 : -1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Clear records. Trusted PL. Better farm decisions.',
+              style: TextStyle(
+                color: compact
+                    ? AquaColors.muted
+                    : Colors.white.withValues(alpha: 0.82),
+                fontSize: compact ? 15 : 18,
+                height: 1.45,
+              ),
+            ),
+            SizedBox(height: compact ? 15 : 32),
+            if (compact)
+              const Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _LoginTrustBadge(
+                    icon: Icons.verified_outlined,
+                    label: 'Verified trade',
+                  ),
+                  _LoginTrustBadge(
+                    icon: Icons.water_outlined,
+                    label: 'Farm records',
+                  ),
+                  _LoginTrustBadge(
+                    icon: Icons.egg_alt_outlined,
+                    label: 'PL traceability',
+                  ),
+                ],
+              )
+            else
+              const Column(
+                children: [
+                  _LoginBrandFeature(
+                    icon: Icons.egg_alt_outlined,
+                    title: 'Trace every PL purchase',
+                    detail: 'From verified hatchery to the farmers pond.',
+                  ),
+                  SizedBox(height: 18),
+                  _LoginBrandFeature(
+                    icon: Icons.insights_outlined,
+                    title: 'Understand the business',
+                    detail:
+                        'Availability, sales and farm activity in one view.',
+                  ),
+                  SizedBox(height: 18),
+                  _LoginBrandFeature(
+                    icon: Icons.verified_user_outlined,
+                    title: 'Work with confidence',
+                    detail: 'Role-based access keeps each workspace private.',
+                  ),
+                ],
+              ),
+          ],
         ),
       ),
     ),
   );
 }
 
-class _LoginMethodPicker extends StatelessWidget {
-  const _LoginMethodPicker({required this.value, required this.onChanged});
-  final _LoginMethod value;
-  final ValueChanged<_LoginMethod>? onChanged;
+class _LoginTrustBadge extends StatelessWidget {
+  const _LoginTrustBadge({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.72),
+      borderRadius: BorderRadius.circular(99),
+      border: Border.all(color: AquaColors.line),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: AquaColors.brand),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            color: AquaColors.brandStrong,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _LoginBrandFeature extends StatelessWidget {
+  const _LoginBrandFeature({
+    required this.icon,
+    required this.title,
+    required this.detail,
+  });
+  final IconData icon;
+  final String title, detail;
 
   @override
   Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(
-        child: ChoiceChip(
-          label: const Text('Email'),
-          selected: value == _LoginMethod.email,
-          onSelected: onChanged == null
-              ? null
-              : (_) => onChanged!(_LoginMethod.email),
+      Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(14),
         ),
+        child: Icon(icon, color: Colors.white, size: 22),
       ),
-      const SizedBox(width: 10),
+      const SizedBox(width: 14),
       Expanded(
-        child: ChoiceChip(
-          label: const Text('Mobile OTP'),
-          selected: value == _LoginMethod.phone,
-          onSelected: onChanged == null
-              ? null
-              : (_) => onChanged!(_LoginMethod.phone),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              detail,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.72),
+                height: 1.35,
+              ),
+            ),
+          ],
         ),
       ),
     ],

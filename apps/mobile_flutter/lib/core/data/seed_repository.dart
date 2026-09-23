@@ -98,6 +98,71 @@ class SeedPurchase {
   };
 }
 
+class HatcherySalesSummary {
+  const HatcherySalesSummary({
+    required this.lastSevenDaysPl,
+    required this.monthPl,
+    required this.yearPl,
+    required this.yearEarnings,
+    required this.unpricedYearPurchases,
+    required this.confirmedPurchases,
+  });
+
+  final int lastSevenDaysPl, monthPl, yearPl, unpricedYearPurchases;
+  final double yearEarnings;
+  final List<SeedPurchase> confirmedPurchases;
+}
+
+HatcherySalesSummary summarizeHatcherySales(
+  List<SeedPurchase> purchases, {
+  DateTime? now,
+}) {
+  final today = now ?? DateTime.now();
+  final todayKey = seedDate(today);
+  final lastSevenDaysKey = seedDate(
+    DateTime(
+      today.year,
+      today.month,
+      today.day,
+    ).subtract(const Duration(days: 6)),
+  );
+  final monthKey = seedDate(DateTime(today.year, today.month));
+  final yearKey = seedDate(DateTime(today.year));
+  final confirmed = purchases
+      .where(
+        (purchase) =>
+            purchase.status == 'CONFIRMED' &&
+            purchase.date.compareTo(todayKey) <= 0,
+      )
+      .toList(growable: false);
+  final inLastSevenDays = confirmed.where(
+    (purchase) => purchase.date.compareTo(lastSevenDaysKey) >= 0,
+  );
+  final inMonth = confirmed.where(
+    (purchase) => purchase.date.compareTo(monthKey) >= 0,
+  );
+  final inYear = confirmed.where(
+    (purchase) => purchase.date.compareTo(yearKey) >= 0,
+  );
+
+  int sold(Iterable<SeedPurchase> rows) =>
+      rows.fold(0, (sum, purchase) => sum + purchase.purchased);
+
+  return HatcherySalesSummary(
+    lastSevenDaysPl: sold(inLastSevenDays),
+    monthPl: sold(inMonth),
+    yearPl: sold(inYear),
+    yearEarnings: inYear.fold(
+      0,
+      (sum, purchase) => sum + (purchase.amount ?? 0),
+    ),
+    unpricedYearPurchases: inYear
+        .where((purchase) => purchase.amount == null)
+        .length,
+    confirmedPurchases: confirmed,
+  );
+}
+
 /// Allocate a total proportionally against the remaining purchased/bonus balances.
 /// Integer arithmetic avoids rounding drift; taking all remaining PL exhausts both.
 ({int purchased, int bonus}) splitSeed(int total, int purchased, int bonus) {

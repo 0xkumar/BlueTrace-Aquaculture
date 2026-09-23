@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../app/theme.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/app_repository.dart';
+import '../../core/data/seed_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/role_nav.dart';
@@ -22,7 +24,14 @@ class HatcheryHomeScreen extends ConsumerWidget {
     eyebrow: 'PL availability · purchases · reviews',
     bottomNavigationBar: const RoleNav(role: 'hatchery', index: 0),
     child: RefreshIndicator(
-      onRefresh: () => ref.refresh(seedAgreementsProvider.future),
+      onRefresh: () async {
+        ref.invalidate(seedAgreementsProvider);
+        ref.invalidate(seedPurchasesProvider);
+        await Future.wait([
+          ref.read(seedAgreementsProvider.future),
+          ref.read(seedPurchasesProvider.future),
+        ]);
+      },
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -61,25 +70,23 @@ class HatcheryHomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           ref
-              .watch(seedAgreementsProvider)
+              .watch(seedPurchasesProvider)
               .when(
                 data: (items) {
                   final pending = items
-                      .where((x) => x.status == 'PENDING')
+                      .where((purchase) => purchase.status == 'PENDING')
                       .length;
-                  return pending == 0
-                      ? const AttentionCard(
-                          title: 'No purchase requests waiting',
-                          detail:
-                              'Farmer purchase requests will appear here for your confirmation.',
-                        )
-                      : AttentionCard(
-                          title:
-                              '$pending purchase request${pending == 1 ? ' needs' : 's need'} confirmation',
-                          detail:
-                              'Verify the quantity and purchase terms before confirming.',
-                          onTap: () => context.push('/hatchery/agreements'),
-                        );
+                  if (pending == 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: AttentionCard(
+                      title:
+                          '$pending purchase request${pending == 1 ? ' needs' : 's need'} confirmation',
+                      detail:
+                          'Verify the quantity and purchase terms before confirming.',
+                      onTap: () => context.push('/hatchery/agreements'),
+                    ),
+                  );
                 },
                 loading: () => const LinearProgressIndicator(),
                 error: (_, _) => const AttentionCard(
@@ -87,32 +94,251 @@ class HatcheryHomeScreen extends ConsumerWidget {
                   detail: 'Pull down to retry.',
                 ),
               ),
-          const SectionTitle('Recent PL purchases'),
           ref
-              .watch(seedAgreementsProvider)
+              .watch(seedPurchasesProvider)
               .when(
-                data: (items) => items.isEmpty
-                    ? const EmptyState(
-                        title: 'No PL purchases yet',
-                        detail:
-                            'Confirmed farmer purchases will build your transaction history here.',
-                      )
-                    : Card(
-                        child: Column(
-                          children: [
-                            for (final a in items.take(4)) _AgreementTile(a),
-                          ],
-                        ),
-                      ),
-                loading: () => const LinearProgressIndicator(),
-                error: (e, _) =>
-                    EmptyState(title: 'PL purchases unavailable', detail: '$e'),
+                data: (items) => _HatcherySalesSection(purchases: items),
+                loading: () => const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: LinearProgressIndicator(),
+                ),
+                error: (error, _) => Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: AttentionCard(
+                    title: 'Sales summary unavailable',
+                    detail: 'Pull down to retry. $error',
+                  ),
+                ),
               ),
         ],
       ),
     ),
   );
 }
+
+class _HatcherySalesSection extends StatelessWidget {
+  const _HatcherySalesSection({required this.purchases});
+  final List<SeedPurchase> purchases;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = summarizeHatcherySales(purchases);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle(
+          'Sales through BlueTrace',
+          action: TextButton(
+            onPressed: () => context.push('/hatchery/agreements'),
+            child: const Text('View all'),
+          ),
+        ),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 1.42,
+          children: [
+            _HatcherySalesMetric(
+              label: 'Last 7 days',
+              value: '${_hatcheryPl(summary.lastSevenDaysPl)} PL',
+              detail: 'Purchased',
+            ),
+            _HatcherySalesMetric(
+              label: 'This month',
+              value: '${_hatcheryPl(summary.monthPl)} PL',
+              detail: 'Purchased',
+            ),
+            _HatcherySalesMetric(
+              label: 'This year',
+              value: '${_hatcheryPl(summary.yearPl)} PL',
+              detail: 'Purchased',
+            ),
+            _HatcherySalesMetric(
+              label: 'Earnings this year',
+              value: _hatcheryMoney(summary.yearEarnings),
+              detail: 'Recorded prices',
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Text(
+          summary.unpricedYearPurchases == 0
+              ? 'Confirmed purchases only. Free bonus PL are excluded from sales and earnings.'
+              : 'Confirmed purchases only. ${summary.unpricedYearPurchases} purchase${summary.unpricedYearPurchases == 1 ? ' has' : 's have'} no recorded price and ${summary.unpricedYearPurchases == 1 ? 'is' : 'are'} excluded from earnings.',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 11),
+        ),
+        const SectionTitle('Recent customers'),
+        if (summary.confirmedPurchases.isEmpty)
+          const EmptyState(
+            title: 'No confirmed sales yet',
+            detail:
+                'Accepted farmer purchase requests will build your verified sales history.',
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (
+                  var index = 0;
+                  index < summary.confirmedPurchases.take(5).length;
+                  index++
+                )
+                  _HatcheryCustomerSale(
+                    purchase: summary.confirmedPurchases[index],
+                    last:
+                        index == summary.confirmedPurchases.take(5).length - 1,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _HatcherySalesMetric extends StatelessWidget {
+  const _HatcherySalesMetric({
+    required this.label,
+    required this.value,
+    required this.detail,
+  });
+  final String label, value, detail;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AquaColors.surface,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AquaColors.line, width: 1.2),
+      boxShadow: const [
+        BoxShadow(
+          color: AquaColors.shadow,
+          blurRadius: 10,
+          offset: Offset(0, 4),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          label.toUpperCase(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: AquaColors.muted,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .45,
+          ),
+        ),
+        const SizedBox(height: 5),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: AquaColors.brandStrong,
+              fontSize: 21,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          style: const TextStyle(color: AquaColors.muted, fontSize: 10),
+        ),
+      ],
+    ),
+  );
+}
+
+class _HatcheryCustomerSale extends StatelessWidget {
+  const _HatcheryCustomerSale({required this.purchase, required this.last});
+  final SeedPurchase purchase;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () => context.push('/hatchery/agreement/${purchase.id}'),
+    child: Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: last
+              ? BorderSide.none
+              : const BorderSide(color: AquaColors.line),
+        ),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: AquaColors.brandSoft,
+            foregroundColor: AquaColors.brandStrong,
+            child: Text(
+              purchase.farmerName.trim().isEmpty
+                  ? 'F'
+                  : purchase.farmerName.trim()[0].toUpperCase(),
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  purchase.farmerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(
+                  '${purchase.farmName} · ${purchase.date}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${_hatcheryPl(purchase.purchased)} PL',
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+              Text(
+                purchase.amount == null
+                    ? 'Price not recorded'
+                    : _hatcheryMoney(purchase.amount!),
+                style: const TextStyle(color: AquaColors.muted, fontSize: 10),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+String _hatcheryPl(num value) =>
+    NumberFormat.decimalPattern('en_IN').format(value);
+String _hatcheryMoney(num value) => NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: 0,
+).format(value);
 
 class HatcheryAvailabilityScreen extends ConsumerStatefulWidget {
   const HatcheryAvailabilityScreen({super.key});
@@ -574,8 +800,66 @@ class HatcheryReviewsScreen extends StatelessWidget {
   );
 }
 
-class HatcheryProfileScreen extends StatelessWidget {
+class HatcheryProfileScreen extends ConsumerStatefulWidget {
   const HatcheryProfileScreen({super.key});
+
+  @override
+  ConsumerState<HatcheryProfileScreen> createState() =>
+      _HatcheryProfileScreenState();
+}
+
+class _HatcheryProfileScreenState extends ConsumerState<HatcheryProfileScreen> {
+  bool signingOut = false;
+
+  Future<void> _signOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out of BlueTrace?'),
+        content: const Text(
+          'Your hatchery profile, availability and purchase history will stay saved. Sign in again with the same credentials to see them.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => signingOut = true);
+    try {
+      if (AppConfig.hasSupabase) {
+        await Supabase.instance.client.auth.signOut();
+      }
+      ref.invalidate(appRepositoryProvider);
+      ref.invalidate(seedRepositoryProvider);
+      ref.invalidate(seedAgreementsProvider);
+      ref.invalidate(seedPurchasesProvider);
+      ref.invalidate(seedStocksProvider);
+      if (mounted) context.go('/login');
+    } on AuthException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not log out: ${error.message}')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not log out. Try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => signingOut = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AquaPage(
     title: 'Business profile',
@@ -610,6 +894,21 @@ class HatcheryProfileScreen extends StatelessWidget {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: signingOut ? null : _signOut,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AquaColors.danger,
+            side: const BorderSide(color: AquaColors.danger),
+          ),
+          icon: signingOut
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.logout),
+          label: Text(signingOut ? 'Logging out…' : 'Log out'),
         ),
       ],
     ),
