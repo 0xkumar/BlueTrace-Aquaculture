@@ -1,6 +1,7 @@
 import 'package:aqualedger_mobile/app/app.dart';
 import 'package:aqualedger_mobile/app/router.dart';
 import 'package:aqualedger_mobile/core/config/app_config.dart';
+import 'package:aqualedger_mobile/features/auth/auth_screens.dart';
 import 'package:aqualedger_mobile/core/widgets/page_navigation.dart';
 import 'package:aqualedger_mobile/core/models/models.dart';
 import 'package:aqualedger_mobile/features/farmer/farmer_screens.dart';
@@ -11,23 +12,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> open(WidgetTester tester, String path) async {
+Future<void> open(
+  WidgetTester tester,
+  String path, {
+  bool stocked = false,
+}) async {
   appRouter.go(path);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         pondsProvider.overrideWith(
           (ref) async => [
-            const PondSummary(
+            PondSummary(
               id: 'test-id',
               name: 'Test pond',
               species: Species.vannamei,
-              doc: 0,
+              doc: stocked ? 25 : 0,
               todayFeedKg: 0,
               latestCount: null,
               countAgeDays: null,
               estimatedBiomassKg: null,
-              status: DataStatus.unstocked,
+              status: stocked ? DataStatus.missing : DataStatus.unstocked,
             ),
           ],
         ),
@@ -44,6 +49,70 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('startup route shows teal branding before sign-in', (
+    tester,
+  ) async {
+    await open(tester, '/startup');
+    expect(currentPath, '/startup');
+    expect(find.text('Blue Trace'), findsOneWidget);
+    expect(find.text('Shrimp Pond Management App'), findsNothing);
+    expect(
+      tester
+          .widget<Scaffold>(find.byKey(const ValueKey('bluetrace-startup')))
+          .backgroundColor,
+      const Color(0xFF075E73),
+    );
+    expect(find.text('SECURE ACCOUNT ACCESS'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Mobile number'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pumpAndSettle();
+    expect(find.text('Blue Trace'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Mobile number'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('demo login allowlist includes every approved test account', () {
+    for (final mobile in [
+      '9912744675',
+      '9949323142',
+      '8465914511',
+      '9912345678',
+    ]) {
+      expect(isDemoLoginPhone(mobile), isTrue, reason: mobile);
+    }
+    expect(isDemoLoginPhone('9876543210'), isFalse);
+  });
+
+  testWidgets('a second demo phone can leave an existing farmer workspace', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'aqualedger.demo.account-phone.v1': '+919912744675',
+      'aqualedger.demo.farm.v1': 'Existing test farm',
+    });
+    await open(tester, '/login');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Mobile number'),
+      '9949323142',
+    );
+    await tester.ensureVisible(find.text('Send OTP'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send OTP'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '6-digit OTP'),
+      '123456',
+    );
+    await tester.ensureVisible(find.text('Verify & continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Verify & continue'));
+    await tester.pumpAndSettle();
+    expect(currentPath, '/role');
+    expect(find.text('How will you use BlueTrace?'), findsOneWidget);
+  });
+
   // Exercise the actual route table, including directly opened detail pages
   // without a previous screen in the Navigator stack.
   final routes = appRouter.configuration.routes.cast<GoRoute>();
@@ -54,8 +123,20 @@ void main() {
     final parent = parentDestination(path);
     if (parent == null) continue;
     testWidgets('system Back from $path returns to $parent', (tester) async {
+      if (path.startsWith('/technician/')) {
+        SharedPreferences.setMockInitialValues({
+          'aqualedger.demo.account-phone.v1': '+919912345678',
+          'aqualedger.demo.role.919912345678.v1': 'TECHNICIAN',
+        });
+      }
       await open(tester, path);
       expect(find.byType(BackButton), findsOneWidget);
+      if (find.byKey(const ValueKey('pond-picker-sheet')).evaluate().isNotEmpty) {
+        // Native Back dismisses the new picker before leaving the entry page.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(currentPath, path);
+      }
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(currentPath, parent);
@@ -64,6 +145,23 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('overview economics action opens the summary and returns', (
+    tester,
+  ) async {
+    await open(tester, '/farmer/pond/test-id', stocked: true);
+    final action = find.byKey(const ValueKey('pond-action-Pond Economics'));
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(currentPath, '/farmer/pond/test-id/economics');
+    expect(find.text('Pond Economics'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(currentPath, '/farmer/pond/test-id');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('hatchery PL purchases arrow returns to workspace', (
     tester,
@@ -108,12 +206,12 @@ void main() {
   testWidgets('a pushed page returns to its caller rather than fallback', (
     tester,
   ) async {
-    await open(tester, '/farmer/market');
+    await open(tester, '/farmer/events-safety');
     appRouter.push('/farmer/seed-purchase/new');
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(currentPath, '/farmer/market');
+    expect(currentPath, '/farmer/events-safety');
   });
 
   testWidgets('Supabase auth callback never becomes a missing app route', (
@@ -127,6 +225,7 @@ void main() {
   });
 
   for (final path in [
+    '/startup',
     '/login',
     '/farmer/home',
     '/hatchery/home',

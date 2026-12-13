@@ -19,9 +19,9 @@ export async function signInAdmin(_prev: LoginState, formData: FormData): Promis
   const { data: { user } } = await db.auth.getUser();
   if (!user) return { error: 'Authentication did not create a valid session.' };
   const { data: profile } = await db.from('profiles').select('user_type,status').eq('id', user.id).single();
-  if (!profile || profile.user_type !== 'ADMIN' || profile.status !== 'ACTIVE') {
+  if (!profile || !['ADMIN','TECHNICIAN'].includes(profile.user_type) || profile.status !== 'ACTIVE') {
     await db.auth.signOut();
     redirect('/unauthorized');
   }
-  redirect('/overview');
+  redirect(profile.user_type==='TECHNICIAN'?'/expert':'/overview');
 }

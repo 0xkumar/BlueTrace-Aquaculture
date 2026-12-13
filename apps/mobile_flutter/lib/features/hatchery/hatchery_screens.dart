@@ -1,3 +1,4 @@
+import '../../core/widgets/session_draft.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +22,13 @@ class HatcheryHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => AquaPage(
     title: 'My hatchery',
+    actions: [
+      IconButton(
+        tooltip: 'Ask Expert',
+        onPressed: () => context.push('/farmer/ask-expert'),
+        icon: const Icon(Icons.forum_outlined),
+      ),
+    ],
     eyebrow: 'PL availability · purchases · reviews',
     bottomNavigationBar: const RoleNav(role: 'hatchery', index: 0),
     child: RefreshIndicator(
@@ -42,7 +50,7 @@ class HatcheryHomeScreen extends ConsumerWidget {
                 colors: [AquaColors.brandSoft, AquaColors.mist],
               ),
               border: Border.all(color: AquaColors.line, width: 1.25),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -57,7 +65,7 @@ class HatcheryHomeScreen extends ConsumerWidget {
                   style: TextStyle(
                     color: AquaColors.ink,
                     fontSize: 26,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -168,7 +176,7 @@ class _HatcherySalesSection extends StatelessWidget {
           summary.unpricedYearPurchases == 0
               ? 'Confirmed purchases only. Free bonus PL are excluded from sales and earnings.'
               : 'Confirmed purchases only. ${summary.unpricedYearPurchases} purchase${summary.unpricedYearPurchases == 1 ? ' has' : 's have'} no recorded price and ${summary.unpricedYearPurchases == 1 ? 'is' : 'are'} excluded from earnings.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 11),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
         ),
         const SectionTitle('Recent customers'),
         if (summary.confirmedPurchases.isEmpty)
@@ -212,7 +220,7 @@ class _HatcherySalesMetric extends StatelessWidget {
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
       color: AquaColors.surface,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       border: Border.all(color: AquaColors.line, width: 1.2),
       boxShadow: const [
         BoxShadow(
@@ -232,8 +240,8 @@ class _HatcherySalesMetric extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: AquaColors.muted,
-            fontSize: 9.5,
-            fontWeight: FontWeight.w800,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
             letterSpacing: .45,
           ),
         ),
@@ -252,7 +260,7 @@ class _HatcherySalesMetric extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           detail,
-          style: const TextStyle(color: AquaColors.muted, fontSize: 10),
+          style: const TextStyle(color: AquaColors.muted, fontSize: 12),
         ),
       ],
     ),
@@ -285,7 +293,7 @@ class _HatcheryCustomerSale extends StatelessWidget {
               purchase.farmerName.trim().isEmpty
                   ? 'F'
                   : purchase.farmerName.trim()[0].toUpperCase(),
-              style: const TextStyle(fontWeight: FontWeight.w900),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
           const SizedBox(width: 11),
@@ -305,7 +313,7 @@ class _HatcheryCustomerSale extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(
                     context,
-                  ).textTheme.bodyMedium?.copyWith(fontSize: 11),
+                  ).textTheme.bodyMedium?.copyWith(fontSize: 12),
                 ),
               ],
             ),
@@ -316,13 +324,13 @@ class _HatcheryCustomerSale extends StatelessWidget {
             children: [
               Text(
                 '${_hatcheryPl(purchase.purchased)} PL',
-                style: const TextStyle(fontWeight: FontWeight.w900),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               Text(
                 purchase.amount == null
                     ? 'Price not recorded'
                     : _hatcheryMoney(purchase.amount!),
-                style: const TextStyle(color: AquaColors.muted, fontSize: 10),
+                style: const TextStyle(color: AquaColors.muted, fontSize: 12),
               ),
             ],
           ),
@@ -349,11 +357,7 @@ class HatcheryAvailabilityScreen extends ConsumerStatefulWidget {
 
 class _HatcheryAvailabilityScreenState
     extends ConsumerState<HatcheryAvailabilityScreen> {
-  bool vannamei = true,
-      tiger = false,
-      loading = false,
-      busyV = false,
-      busyT = false;
+  bool vannamei = true, loading = false, busyV = false;
 
   @override
   void initState() {
@@ -381,8 +385,6 @@ class _HatcheryAvailabilityScreenState
         for (final row in rows) {
           if (row['species'] == 'VANNAMEI') {
             vannamei = row['is_available'] == true;
-          } else if (row['species'] == 'TIGER') {
-            tiger = row['is_available'] == true;
           }
         }
       });
@@ -397,52 +399,29 @@ class _HatcheryAvailabilityScreenState
     }
   }
 
-  Future<void> update(Species species, bool value) async {
+  Future<void> update(bool value) async {
     setState(() {
-      if (species == Species.vannamei) {
-        vannamei = value;
-        busyV = true;
-      } else {
-        tiger = value;
-        busyT = true;
-      }
+      vannamei = value;
+      busyV = true;
     });
     try {
       await ref
           .read(appRepositoryProvider)
-          .setHatcheryAvailability(species: species, available: value);
+          .setHatcheryAvailability(species: Species.vannamei, available: value);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${species == Species.vannamei ? 'Vannamei' : 'Tiger'} availability updated.',
-            ),
-          ),
+          const SnackBar(content: Text('Vannamei availability updated.')),
         );
       }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          if (species == Species.vannamei) {
-            vannamei = !value;
-          } else {
-            tiger = !value;
-          }
-        });
+        setState(() => vannamei = !value);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Availability could not be updated: $e')),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          if (species == Species.vannamei) {
-            busyV = false;
-          } else {
-            busyT = false;
-          }
-        });
-      }
+      if (mounted) setState(() => busyV = false);
     }
   }
 
@@ -463,17 +442,10 @@ class _HatcheryAvailabilityScreenState
                 title: 'Vannamei',
                 value: vannamei,
                 busy: busyV || loading,
-                onChanged: (x) => update(Species.vannamei, x),
+                onChanged: update,
                 updated: vannamei
                     ? 'Available to farmers'
                     : 'Marked unavailable',
-              ),
-              _AvailabilityRow(
-                title: 'Tiger',
-                value: tiger,
-                busy: busyT || loading,
-                onChanged: (x) => update(Species.tiger, x),
-                updated: tiger ? 'Available to farmers' : 'Marked unavailable',
                 last: true,
               ),
             ],
@@ -589,7 +561,7 @@ class _AgreementTile extends StatelessWidget {
     contentPadding: const EdgeInsets.all(16),
     title: Text(
       a.counterparty,
-      style: const TextStyle(fontWeight: FontWeight.w800),
+      style: const TextStyle(fontWeight: FontWeight.w700),
     ),
     subtitle: Text(
       '${a.purchasedSeed + a.bonusSeed} PL · ${a.species == Species.vannamei ? 'Vannamei' : 'Tiger'}',
@@ -728,7 +700,7 @@ class _HatchRow extends StatelessWidget {
           child: Text(
             v,
             textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -776,7 +748,7 @@ class HatcheryReviewsScreen extends StatelessWidget {
                   children: [
                     Text(
                       '5.0 ★',
-                      style: TextStyle(fontWeight: FontWeight.w900),
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Spacer(),
                     StatusChip('Verified purchase', tone: 'success'),
@@ -835,8 +807,10 @@ class _HatcheryProfileScreenState extends ConsumerState<HatcheryProfileScreen> {
     setState(() => signingOut = true);
     try {
       if (AppConfig.hasSupabase) {
-        await Supabase.instance.client.auth.signOut();
+        await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
       }
+      ref.read(sessionDraftStoreProvider).expire();
+      ref.invalidate(sessionDraftStoreProvider);
       ref.invalidate(appRepositoryProvider);
       ref.invalidate(seedRepositoryProvider);
       ref.invalidate(seedAgreementsProvider);

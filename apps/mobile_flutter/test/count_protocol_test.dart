@@ -3,9 +3,24 @@ import 'package:aqualedger_mobile/core/domain/count_protocol.dart';
 import 'package:aqualedger_mobile/core/models/models.dart';
 
 void main() {
+  test('sampling count fits the database precision before saving', () {
+    expect(PondCountProtocol.parseSampleCount(' 85.25 '), 85.25);
+    for (final raw in ['0', '0.001', '1.234', '100000000', 'NaN']) {
+      expect(
+        () => PondCountProtocol.parseSampleCount(raw),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => PondCountProtocol.validateSampleCount(0.004),
+      throwsFormatException,
+    );
+  });
+
   test('unstocked ponds never show a missing-count warning', () {
     final status = PondCountProtocol.status(
       doc: 0,
+      stocked: false,
       latestCount: null,
       countAgeDays: null,
     );
@@ -13,8 +28,8 @@ void main() {
     expect(PondCountProtocol.needsAttention(status), isFalse);
   });
 
-  test('count is not requested before DOC 30', () {
-    for (final doc in [1, 15, 29]) {
+  test('count is not requested through DOC 30', () {
+    for (final doc in [0, 1, 15, 29, 30]) {
       final status = PondCountProtocol.status(
         doc: doc,
         latestCount: null,
@@ -25,8 +40,8 @@ void main() {
     }
   });
 
-  test('missing count is optional from DOC 30 through DOC 44', () {
-    for (final doc in [30, 31, 44]) {
+  test('missing count is optional from DOC 31 through DOC 45', () {
+    for (final doc in [31, 44, 45]) {
       final status = PondCountProtocol.status(
         doc: doc,
         latestCount: null,
@@ -37,8 +52,8 @@ void main() {
     }
   });
 
-  test('missing count requires attention from DOC 45', () {
-    for (final doc in [45, 60]) {
+  test('missing count requires attention from DOC 46', () {
+    for (final doc in [46, 60]) {
       final status = PondCountProtocol.status(
         doc: doc,
         latestCount: null,
@@ -49,18 +64,18 @@ void main() {
     }
   });
 
-  test('stale count stays optional before DOC 45 and is due afterward', () {
+  test('stale count stays optional before DOC 46 and is due afterward', () {
     expect(
-      PondCountProtocol.status(doc: 44, latestCount: 60, countAgeDays: 20),
+      PondCountProtocol.status(doc: 45, latestCount: 60, countAgeDays: 20),
       DataStatus.countOptional,
     );
     expect(
-      PondCountProtocol.status(doc: 45, latestCount: 60, countAgeDays: 20),
+      PondCountProtocol.status(doc: 46, latestCount: 60, countAgeDays: 20),
       DataStatus.stale,
     );
   });
 
-  test('fresh voluntary count can support estimates before DOC 45', () {
+  test('fresh voluntary count can support estimates before DOC 46', () {
     expect(
       PondCountProtocol.status(doc: 20, latestCount: 80, countAgeDays: 2),
       DataStatus.good,

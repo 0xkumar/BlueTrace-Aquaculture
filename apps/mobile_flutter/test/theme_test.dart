@@ -21,6 +21,18 @@ void main() {
     }
     expect(contrast(Colors.white, AquaColors.brand), greaterThanOrEqualTo(4.5));
     expect(
+      contrast(Colors.white, AquaColors.brandHighlight),
+      greaterThanOrEqualTo(4.5),
+    );
+    for (final pair in [
+      (AquaColors.information, AquaColors.informationSoft),
+      (AquaColors.success, AquaColors.successSoft),
+      (AquaColors.warning, AquaColors.warningSoft),
+      (AquaColors.danger, AquaColors.dangerSoft),
+    ]) {
+      expect(contrast(pair.$1, pair.$2), greaterThanOrEqualTo(4.5));
+    }
+    expect(
       contrast(AquaColors.inputLine, AquaColors.field),
       greaterThanOrEqualTo(3),
     );

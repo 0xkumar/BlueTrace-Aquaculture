@@ -1,3 +1,8 @@
+import { loadCommunity } from '@/lib/community-data';
+import { CommunityInbox } from '@/components/community-inbox';
+import { requireAdmin } from '@/lib/auth';
+import { loadSafetyEvents, loadTechnicianAccounts } from '@/lib/expert-data';
+import { SafetyEvents, TechnicianAccess } from '@/components/safety-events';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getSection } from '@/lib/sections';
@@ -13,10 +18,20 @@ import { HatcheryRequests } from '@/components/hatchery-requests';
 import { BuyerRequests } from '@/components/buyer-requests';
 import { HarvestDesk } from '@/components/harvest-desk';
 import { ApplicationsTable } from '@/components/applications-table';
+import { ReferencePricesEditor } from '@/components/reference-prices-editor';
+import { loadReferencePrices } from '@/lib/reference-price-data';
 
-export default async function SectionPage({params}:{params:Promise<{section:string}>}){
+export default async function SectionPage({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Record<string,string|undefined>>}){
  const {section:slug}=await params; const section=getSection(slug); if(!section)notFound();
+ const admin=await requireAdmin();
+ if(slug==='expert-questions')return <div className="page"><PageHeader title="Ask Expert" description="Community discussions, reports and posting access."/><CommunityInbox data={await loadCommunity(await searchParams,true)} base="/expert-questions"/></div>;
+ if(slug==='events-safety')return <div className="page"><PageHeader title="Events & Safety" description="Create aquaculture events and publish your approved Do’s and Don’ts."/><SafetyEvents events={await loadSafetyEvents()}/></div>;
+ if(slug==='technicians')return <div className="page"><PageHeader title="Technicians" description="Dedicated accounts with access to questions and answers only."/><TechnicianAccess accounts={await loadTechnicianAccounts()}/></div>;
  if(slug==='overview')return <Overview/>;
+ if(slug==='reference-prices'){
+   const data=await loadReferencePrices();
+   return <div className="page"><ReferencePricesEditor {...data}/></div>;
+ }
  if(slug==='applications')return <div className="page"><PageHeader title="Applications" description="Platform defaults available when farmers record a pond application."><Link className="button button-primary" href="/new/applications">Add new</Link></PageHeader><ApplicationsTable rows={await loadApplications()}/></div>;
  if(slug==='seed-traceability')return <SeedTraceability/>;
  if(slug==='hatchery-requests')return <HatcheryRequests/>;

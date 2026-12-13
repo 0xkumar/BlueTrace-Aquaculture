@@ -1,0 +1,327 @@
+{
+    "cycle": {
+        "id": "af400000-0000-0000-0000-000000000007",
+        "pond_id": "af300000-0000-0000-0000-000000000001",
+        "species": "VANNAMEI",
+        "closed_at": "2025-01-19T18:30:00+00:00",
+        "farm_name": "Three year history farm",
+        "pond_name": "Ten cycle pond",
+        "created_at": "2024-10-21T18:30:00+00:00",
+        "from_store": false,
+        "total_seed": 125000,
+        "batch_month": "2024-10-01",
+        "closed_date": "2025-01-20",
+        "cycle_number": 7,
+        "harvest_date": "2025-01-19",
+        "hatchery_name": "Historical hatchery 7",
+        "registered_on": null,
+        "stocking_date": "2024-10-22",
+        "total_feed_kg": 7.000,
+        "check_tray_count": 2,
+        "previous_feed_kg": null,
+        "total_harvest_kg": 2.000,
+        "registration_kind": null,
+        "culture_origin_date": null,
+        "effective_start_date": null,
+        "previous_feed_through": null,
+        "has_overlapping_harvests": true
+    },
+    "feeds": [
+        {
+            "id": "d2eb2a47-3faf-40e7-992b-b28872e9dcc6",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "feed_date": "2024-10-27",
+            "created_at": "2024-10-26T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "updated_at": "2026-10-23T00:33:33.714266+00:00",
+            "quantity_kg": 7.000,
+            "cost_snapshot": 70.00,
+            "feed_products": {
+                "brand": "",
+                "product_name": "History feed 1"
+            },
+            "session_label": null,
+            "session_number": 1,
+            "feed_product_id": "af600000-0000-0000-0000-000000000001",
+            "unit_price_snapshot": 10.00,
+            "inventory_product_id": null,
+            "display_name_snapshot": "History feed 1",
+            "client_idempotency_key": "fe8e6b38-8834-45e2-8bc0-ff8e00a6b5d6"
+        }
+    ],
+    "trays": [
+        {
+            "id": "51e18f8f-fe49-442d-88c8-9a1a138263ce",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "readings": [
+                "EMPTY",
+                "FEW"
+            ],
+            "created_at": "2024-10-26T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "feeding_at": null,
+            "updated_at": "2026-10-23T00:33:33.723078+00:00",
+            "checking_at": null,
+            "feed_number": 1,
+            "feeding_date": "2024-10-27",
+            "check_after_minutes": 90
+        }
+    ],
+    "counts": [
+        {
+            "id": "aa74b30b-80b8-4107-9735-855c5061cd9e",
+            "notes": null,
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "created_at": "2024-10-28T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "updated_at": "2026-10-23T00:33:33.714266+00:00",
+            "count_value": 107.00,
+            "sample_date": "2024-10-29",
+            "sample_weight": null,
+            "sample_quantity": null,
+            "average_body_weight_g": 9.346
+        }
+    ],
+    "expenses": [
+        {
+            "id": "640a9c0a-90e5-4a75-946b-6be099b0c95b",
+            "amount": 3.00,
+            "crop_id": null,
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "category": "Electricity",
+            "currency": "INR",
+            "created_at": "2024-10-29T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "description": null,
+            "expense_date": "2024-10-30",
+            "store_pl_record_id": null
+        },
+        {
+            "id": "91a4ebde-53e6-47b3-9902-8c00dd5ee956",
+            "amount": 10.00,
+            "crop_id": null,
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "category": "Transportation",
+            "currency": "INR",
+            "created_at": "2024-10-21T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "description": null,
+            "expense_date": "2024-10-22",
+            "store_pl_record_id": null
+        },
+        {
+            "id": "fd592fbf-7935-4638-a806-318f36721d2c",
+            "amount": 100.00,
+            "crop_id": null,
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "category": "PL purchase",
+            "currency": "INR",
+            "created_at": "2024-10-21T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "description": null,
+            "expense_date": "2024-10-22",
+            "store_pl_record_id": null
+        }
+    ],
+    "harvests": [
+        {
+            "id": "af700000-0000-0000-0000-000000000001",
+            "notes": "",
+            "source": "DEAL_FINALIZATION",
+            "status": "COMPLETED",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "weight_kg": 3.000,
+            "is_partial": false,
+            "total_price": 999.00,
+            "count_per_kg": 80.00,
+            "harvest_date": "2025-01-19",
+            "price_per_kg": 333.00,
+            "revenue_excluded_from_estimate": true
+        },
+        {
+            "id": "e635c210-56a5-4562-b00e-b295b9a6622f",
+            "notes": "",
+            "source": "QUICK_INPUT",
+            "status": "RECORDED",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "weight_kg": 2.000,
+            "buyer_name": "",
+            "created_at": "2025-01-18T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "is_partial": false,
+            "total_price": 200.00,
+            "count_per_kg": 80.00,
+            "harvest_date": "2025-01-19",
+            "price_per_kg": 100.00,
+            "revenue_excluded_from_estimate": false
+        }
+    ],
+    "feed_days": [
+        {
+            "notes": "Cycle 7",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "fasting": false,
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "feed_date": "2024-10-27",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "feeding_time": "08:00:00"
+        }
+    ],
+    "stockings": [
+        {
+            "id": "3625484d-df49-4e7a-adcb-aac24148835d",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "bonus_pl": 25000,
+            "total_pl": 125000,
+            "created_at": "2024-10-21T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "request_key": "af400000-0000-0000-0000-000000000007",
+            "source_kind": "EXTERNAL",
+            "purchased_pl": 100000,
+            "stocking_date": "2024-10-22",
+            "supplier_name": "Historical hatchery 7",
+            "seed_agreement_id": null,
+            "pond_name_snapshot": "Ten cycle pond",
+            "source_transfer_id": null
+        }
+    ],
+    "transfers": [
+    ],
+    "financials": {
+        "expenses": [
+            {
+                "id": "640a9c0a-90e5-4a75-946b-6be099b0c95b",
+                "amount": 3.00,
+                "crop_id": null,
+                "pond_id": "af300000-0000-0000-0000-000000000001",
+                "category": "Electricity",
+                "currency": "INR",
+                "created_at": "2024-10-29T18:30:00+00:00",
+                "entered_by": "af100000-0000-0000-0000-000000000001",
+                "description": null,
+                "expense_date": "2024-10-30",
+                "store_pl_record_id": null
+            },
+            {
+                "id": "91a4ebde-53e6-47b3-9902-8c00dd5ee956",
+                "amount": 10.00,
+                "crop_id": null,
+                "pond_id": "af300000-0000-0000-0000-000000000001",
+                "category": "Transportation",
+                "currency": "INR",
+                "created_at": "2024-10-21T18:30:00+00:00",
+                "entered_by": "af100000-0000-0000-0000-000000000001",
+                "description": null,
+                "expense_date": "2024-10-22",
+                "store_pl_record_id": null
+            },
+            {
+                "id": "fd592fbf-7935-4638-a806-318f36721d2c",
+                "amount": 100.00,
+                "crop_id": null,
+                "pond_id": "af300000-0000-0000-0000-000000000001",
+                "category": "PL purchase",
+                "currency": "INR",
+                "created_at": "2024-10-21T18:30:00+00:00",
+                "entered_by": "af100000-0000-0000-0000-000000000001",
+                "description": null,
+                "expense_date": "2024-10-22",
+                "store_pl_record_id": null
+            }
+        ],
+        "total_feed_kg": 7.000,
+        "costs_complete": true,
+        "has_unpriced_feed": false,
+        "total_expenditure": 197.00,
+        "transportation_cost": 10.00,
+        "has_unpriced_harvests": false,
+        "total_feed_cost_rupees": 70.00,
+        "has_unpriced_applications": false,
+        "seed_and_transport_rupees": 110.00,
+        "application_expenses_rupees": 14.00,
+        "other_manual_expenses_rupees": 3.00,
+        "realized_harvest_revenue_rupees": 200.00
+    },
+    "applications": [
+        {
+            "id": "bcfecf9c-c599-401d-94db-eb4e130c541f",
+            "unit": "kg",
+            "notes": null,
+            "amount": 14.00,
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "currency": "INR",
+            "quantity": 1.000,
+            "created_at": "2024-10-27T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "updated_at": "2026-10-23T00:33:33.714266+00:00",
+            "product_type": null,
+            "treatment_date": "2024-10-28",
+            "catalog_item_id": null,
+            "application_date": "2024-10-27T18:30:00+00:00",
+            "inventory_product_id": null,
+            "display_name_snapshot": "History treatment 7"
+        }
+    ],
+    "water_reports": [
+        {
+            "id": "0ce4e6e7-9b3f-472f-b0f7-e3eba7d34020",
+            "ph": 7.5,
+            "notes": "",
+            "sodium": 20,
+            "calcium": 20,
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "chloride": null,
+            "nitrates": null,
+            "nitrites": 0.0000,
+            "salinity": 10,
+            "magnesium": 30,
+            "potassium": 10,
+            "carbonates": 5,
+            "created_at": "2024-10-28T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "ph_evening": null,
+            "ph_morning": null,
+            "report_date": "2024-10-29",
+            "temperature": null,
+            "bicarbonates": 95,
+            "ammonia_basis": "unknown",
+            "nitrite_basis": "unknown",
+            "total_ammonia": 0,
+            "total_hardness": 173.48,
+            "days_of_culture": 7,
+            "ionised_ammonia": null,
+            "pond_area_acres": null,
+            "shrimp_distress": false,
+            "dissolved_oxygen": null,
+            "total_alkalinity": 100,
+            "water_depth_feet": null,
+            "un_ionised_ammonia": 0.0000,
+            "total_green_colonies": null,
+            "total_yellow_colonies": null
+        }
+    ],
+    "can_view_financials": true,
+    "microbiology_reports": [
+        {
+            "id": "da73f24f-025d-450a-9177-647d0d618625",
+            "notes": "",
+            "crop_id": "af400000-0000-0000-0000-000000000007",
+            "pond_id": "af300000-0000-0000-0000-000000000001",
+            "created_at": "2024-10-28T18:30:00+00:00",
+            "entered_by": "af100000-0000-0000-0000-000000000001",
+            "report_date": "2024-10-29",
+            "green_colonies": 3.00,
+            "yellow_colonies": 5.00,
+            "total_vibrio_count": 8.00,
+            "total_bacteria_count": null
+        }
+    ]
+}

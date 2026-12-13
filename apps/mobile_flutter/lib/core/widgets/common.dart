@@ -7,6 +7,7 @@ class AquaPage extends StatelessWidget {
     super.key,
     required this.title,
     this.eyebrow,
+    this.titleStyle,
     this.actions = const [],
     required this.child,
     this.bottomNavigationBar,
@@ -14,6 +15,7 @@ class AquaPage extends StatelessWidget {
   });
   final String title;
   final String? eyebrow;
+  final TextStyle? titleStyle;
   final List<Widget> actions;
   final Widget child;
   final Widget? bottomNavigationBar, floatingActionButton;
@@ -31,7 +33,10 @@ class AquaPage extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (eyebrow != null) Eyebrow(eyebrow!),
-          Text(title, style: Theme.of(context).textTheme.headlineMedium),
+          Text(
+            title,
+            style: titleStyle ?? Theme.of(context).textTheme.headlineMedium,
+          ),
         ],
       ),
       actions: actions,
@@ -49,8 +54,8 @@ class Eyebrow extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text.toUpperCase(),
     style: const TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w800,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
       letterSpacing: .7,
       color: AquaColors.muted,
     ),
@@ -86,8 +91,8 @@ class StatusChip extends StatelessWidget {
             text,
             style: TextStyle(
               color: fg,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -101,30 +106,134 @@ class MetricCard extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
+    this.secondaryValue,
     this.detail,
     this.emphasis = false,
+    this.compact = false,
+    this.outlined = false,
   });
   final String label, value;
+  final String? secondaryValue;
   final String? detail;
   final bool emphasis;
+  final bool compact;
+
+  /// Compact sentence-case metrics used by the pond insights design.
+  /// Other dashboards retain their existing card appearance by default.
+  final bool outlined;
+
+  TextStyle? _valueStyle(BuildContext context) =>
+      Theme.of(context).textTheme.titleLarge?.copyWith(
+        fontSize: outlined
+            ? 18
+            : compact
+            ? 20
+            : (emphasis ? 32 : 20),
+        fontWeight: outlined ? FontWeight.w600 : null,
+        color: emphasis ? AquaColors.brandStrong : AquaColors.ink,
+      );
   @override
   Widget build(BuildContext context) => Card(
+    color: emphasis ? AquaColors.brandSoft : null,
+    elevation: outlined ? 0 : null,
+    margin: outlined ? EdgeInsets.zero : null,
+    shape: outlined
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: const BorderSide(color: AquaColors.line),
+          )
+        : compact
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AquaColors.line, width: 1.25),
+          )
+        : null,
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(
+        outlined
+            ? 11
+            : compact
+            ? 12
+            : 16,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Eyebrow(label),
-          const SizedBox(height: 7),
-          Text(
-            value,
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontSize: emphasis ? 27 : 21),
-          ),
+          if (outlined)
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: AquaColors.muted,
+              ),
+            )
+          else if (compact)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight:
+                    MediaQuery.textScalerOf(context).scale(11) * 1.35 * 2,
+              ),
+              child: Text(
+                label.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .35,
+                  color: AquaColors.muted,
+                ),
+              ),
+            )
+          else
+            Eyebrow(label),
+          SizedBox(height: compact ? 4 : 7),
+          if (secondaryValue == null)
+            Text(value, style: _valueStyle(context))
+          else
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: value),
+                  if (secondaryValue != null) ...[
+                    const TextSpan(text: ' | '),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.bottom,
+                      child: Text(
+                        secondaryValue!,
+                        textScaler: TextScaler.noScaling,
+                        style: TextStyle(
+                          fontSize: outlined ? 11 : 12,
+                          height: 1.35,
+                          color: emphasis
+                              ? AquaColors.brandStrong
+                              : AquaColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              style: _valueStyle(context),
+            ),
           if (detail != null) ...[
-            const SizedBox(height: 5),
-            Text(detail!, style: Theme.of(context).textTheme.bodyMedium),
+            SizedBox(height: compact ? 4 : 5),
+            Text(
+              detail!,
+              style: outlined
+                  ? const TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: AquaColors.muted,
+                    )
+                  : compact
+                  ? const TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: AquaColors.muted,
+                    )
+                  : Theme.of(context).textTheme.bodyMedium,
+            ),
           ],
         ],
       ),
@@ -133,20 +242,40 @@ class MetricCard extends StatelessWidget {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {super.key, this.action});
+  const SectionTitle(
+    this.title, {
+    super.key,
+    this.action,
+    this.icon,
+    this.topPadding = 24,
+  });
   final String title;
   final Widget? action;
+  final IconData? icon;
+  final double topPadding;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(2, 22, 2, 10),
+    padding: EdgeInsets.fromLTRB(2, topPadding, 2, 12),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        if (icon != null) ...[
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AquaColors.brandSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: AquaColors.brand),
+          ),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: Text(
             title,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium,
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
         ),
         if (action != null) Flexible(child: action!),
@@ -167,10 +296,10 @@ class AttentionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: AquaColors.warningSoft,
-    borderRadius: BorderRadius.circular(18),
+    borderRadius: BorderRadius.circular(16),
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
@@ -184,7 +313,7 @@ class AttentionCard extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AquaColors.ink,
                     ),
                   ),

@@ -1,0 +1,26 @@
+Moon surface imagery
+NASA's Scientific Visualization Studio, CGI Moon Kit, Ernie Wright.
+Lunar Reconnaissance Orbiter Camera / Arizona State University.
+https://svs.gsfc.nasa.gov/4720/
+Original, unmodified image:
+https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_1k.jpg
+The app projects this lunar albedo map onto a sphere and lights it using the
+calculated lunar phase. The display is north-up, without topographic shadows,
+observer-specific rotation or libration. This is a textured phase rendering,
+not a photograph captured on the displayed date.
+
+Astronomy calculations
+Meeus, Astronomical Algorithms, chapters 25 and47, adapted from Astronomia.
+https://github.com/commenthol/astronomia/blob/master/src/moonposition.js
+https://github.com/commenthol/astronomia/blob/master/src/solar.js
+The MIT license is provided in assets/licenses/astronomia-LICENSE.txt.
+
+Tithi definition: India Meteorological Department, Rashtriya Panchanga.
+https://packolkata.imd.gov.in/panchang/en/explanation
+Phase verification: US Naval Observatory, Dates of Primary Phases of the Moon.
+https://aa.usno.navy.mil/data/MoonPhases
+
+Readings show astronomical tithis at the displayed local clock time, not a
+sunrise-based regional or religious calendar. Future days use the same local
+clock time. Countdowns use local calendar dates; an event stays Today for its
+entire local date. No location permission or network connection is needed.

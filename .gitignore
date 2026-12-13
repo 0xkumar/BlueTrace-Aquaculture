@@ -14,3 +14,24 @@ coverage/
 .DS_Store
 supabase/.branches/
 supabase/.temp/
+
+# Local release packages and design previews (tracked references stay versioned).
+/release/
+/preview/
+
+# Installed agent tools and local review state.
+/.agents/
+/.codex/
+/.impeccable/
+/.github/skills/
+/skills-lock.json
+
+# Generated compiler and Python caches.
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+
+# Private Android signing credentials.
+*.jks
+*.keystore
+key.properties

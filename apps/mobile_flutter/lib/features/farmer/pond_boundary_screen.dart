@@ -12,6 +12,7 @@ class PondBoundaryScreen extends StatefulWidget {
   const PondBoundaryScreen({
     super.key,
     this.initialBoundary,
+    this.initialCenter,
     this.pondName,
     this.readOnly = false,
     this.savedAreaSquareMeters,
@@ -20,6 +21,7 @@ class PondBoundaryScreen extends StatefulWidget {
     this.tileProvider,
   });
   final PondBoundary? initialBoundary;
+  final LatLng? initialCenter;
   final String? pondName;
   final bool readOnly;
   final double? savedAreaSquareMeters;
@@ -39,9 +41,12 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
   late final _search = widget.locationSearch ?? PondLocationSearch();
   late final List<LatLng> _points = [...?widget.initialBoundary?.points];
   List<MapSearchResult> _results = [];
-  bool _drawing = false, _searching = false, _locating = false;
+  List<MapPlaceSuggestion> _suggestions = [];
+  Timer? _searchDebounce;
+  bool _drawing = true, _searching = false, _locating = false;
   bool _cameraTouched = false, _dirty = false, _leaving = false;
   bool _tileError = false;
+  int _cameraRevision = 0;
   int _tileRetry = 0, _searchRequest = 0;
   String? _searchError;
   String _unit = 'acres';
@@ -50,6 +55,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _map.dispose();
     _searchText.dispose();
     if (widget.locationSearch == null) _search.dispose();
@@ -58,12 +64,17 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
 
   Future<void> _locate({bool requested = false}) async {
     if (_locating) return;
+    final cameraRevision = _cameraRevision;
     setState(() => _locating = true);
     try {
       final position = await (widget.locator ?? locateFarmer)(
         requestPermission: requested,
       );
-      if (!mounted || (!requested && _cameraTouched)) return;
+      if (!mounted ||
+          cameraRevision != _cameraRevision ||
+          (!requested && _cameraTouched)) {
+        return;
+      }
       _map.move(position, 18);
       // Deliberately do not add GPS coordinates to _points.
     } catch (error) {
@@ -81,12 +92,14 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
   }
 
   Future<void> _findLocation() async {
+    _searchDebounce?.cancel();
     FocusScope.of(context).unfocus();
     final request = ++_searchRequest;
     setState(() {
       _searching = true;
       _searchError = null;
       _results = [];
+      _suggestions = [];
     });
     try {
       final results = await _search.search(_searchText.text);
@@ -113,12 +126,92 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
     }
   }
 
+  void _queryChanged(String text) {
+    _searchDebounce?.cancel();
+    final request = ++_searchRequest;
+    setState(() {
+      _results = [];
+      _suggestions = [];
+      _searchError = null;
+      _searching = false;
+    });
+    final query = text.trim();
+    if (query.length < 3) return;
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 350),
+      () => _recommendPlaces(query, request),
+    );
+  }
+
+  Future<void> _recommendPlaces(String query, int request) async {
+    if (!mounted || request != _searchRequest) return;
+    setState(() => _searching = true);
+    try {
+      final found = await _search.suggest(query, near: _map.camera.center);
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _suggestions = found;
+        if (found.isEmpty) {
+          _searchError =
+              'No matching places. Keep typing or try a nearby town.';
+        }
+      });
+    } catch (error) {
+      if (mounted && request == _searchRequest) {
+        setState(
+          () => _searchError = error is FormatException
+              ? error.message
+              : 'Suggestions could not connect. Try Search or move the map manually.',
+        );
+      }
+    } finally {
+      if (mounted && request == _searchRequest) {
+        setState(() => _searching = false);
+      }
+    }
+  }
+
+  Future<void> _chooseSuggestion(MapPlaceSuggestion suggestion) async {
+    if (_searching) return;
+    _searchDebounce?.cancel();
+    final request = ++_searchRequest;
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      final result = await _search.resolve(suggestion);
+      if (mounted && request == _searchRequest) _selectLocation(result);
+    } catch (error) {
+      if (mounted && request == _searchRequest) {
+        setState(
+          () => _searchError = error is FormatException
+              ? error.message
+              : 'This place could not be located. Try another suggestion or Search.',
+        );
+      }
+    } finally {
+      if (mounted && request == _searchRequest) {
+        setState(() => _searching = false);
+      }
+    }
+  }
+
   void _selectLocation(MapSearchResult result) {
+    _searchDebounce?.cancel();
+    _searchRequest++;
+    _cameraRevision++;
     _cameraTouched = true;
     _map.move(result.location, 16);
     setState(() {
       _results = [];
+      _suggestions = [];
+      _searching = false;
       _searchError = null;
+      _searchText.value = TextEditingValue(
+        text: result.label,
+        selection: TextSelection.collapsed(offset: result.label.length),
+      );
     });
     FocusScope.of(context).unfocus();
   }
@@ -136,6 +229,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
       return;
     }
     _cameraTouched = true;
+    _cameraRevision++;
     setState(() {
       _points.add(point);
       _dirty = true;
@@ -173,6 +267,9 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
   }
 
   Future<void> _leave({PondBoundary? result}) async {
+    if (_leaving) return;
+    _searchDebounce?.cancel();
+    _searchRequest++;
     setState(() => _leaving = true);
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.of(context).pop(result);
@@ -204,6 +301,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
   void _fitBoundary() {
     if (_points.isEmpty) return;
     _cameraTouched = true;
+    _cameraRevision++;
     if (_points.length == 1) {
       _map.move(_points.first, 18);
       return;
@@ -239,7 +337,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.readOnly ? 'Pond boundary' : 'Locate pond',
+                widget.readOnly ? 'Pond Boundary' : 'Draw Pond',
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
@@ -271,8 +369,12 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                 // Keep the map usable when the keyboard opens or the phone rotates.
                 height: math.max(
                   constraints.maxHeight,
-                  (widget.readOnly ? 460.0 : 620.0) +
-                      (_results.isEmpty ? 0 : 180),
+                  (widget.readOnly ? 460.0 : 620.0) *
+                          math.max(
+                            1,
+                            MediaQuery.textScalerOf(context).scale(13) / 13,
+                          ) +
+                      (_results.isEmpty && _suggestions.isEmpty ? 0 : 180),
                 ),
                 child: Column(
                   children: [
@@ -285,6 +387,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                               key: const ValueKey('map-search'),
                               controller: _searchText,
                               textInputAction: TextInputAction.search,
+                              onChanged: _queryChanged,
                               onSubmitted: (_) => _findLocation(),
                               decoration: InputDecoration(
                                 hintText:
@@ -320,14 +423,27 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                   ),
                                 ),
                               ),
-                            if (_results.isNotEmpty)
+                            if (_results.isNotEmpty || _suggestions.isNotEmpty)
                               ConstrainedBox(
+                                key: const ValueKey('map-place-suggestions'),
                                 constraints: const BoxConstraints(
                                   maxHeight: 180,
                                 ),
                                 child: ListView(
                                   shrinkWrap: true,
+                                  primary: false,
                                   children: [
+                                    for (final suggestion in _suggestions)
+                                      ListTile(
+                                        leading: const Icon(
+                                          Icons.location_on_outlined,
+                                        ),
+                                        title: Text(suggestion.label),
+                                        onTap: _searching
+                                            ? null
+                                            : () =>
+                                                  _chooseSuggestion(suggestion),
+                                      ),
                                     for (final result in _results)
                                       ListTile(
                                         dense: true,
@@ -367,8 +483,11 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                               options: MapOptions(
                                 initialCenter:
                                     widget.initialBoundary?.centroid ??
+                                    widget.initialCenter ??
                                     const LatLng(16.54, 81.52),
-                                initialZoom: widget.initialBoundary == null
+                                initialZoom:
+                                    widget.initialBoundary == null &&
+                                        widget.initialCenter == null
                                     ? 12
                                     : 18,
                                 initialCameraFit: widget.initialBoundary == null
@@ -389,12 +508,16 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                       ~InteractiveFlag.rotate,
                                 ),
                                 onMapReady: () {
-                                  if (widget.initialBoundary == null) {
+                                  if (widget.initialBoundary == null &&
+                                      widget.initialCenter == null) {
                                     unawaited(_locate());
                                   }
                                 },
                                 onPositionChanged: (_, hasGesture) {
-                                  if (hasGesture) _cameraTouched = true;
+                                  if (hasGesture) {
+                                    _cameraTouched = true;
+                                    _cameraRevision++;
+                                  }
                                 },
                                 onTap: (_, point) => _addPoint(point),
                               ),
@@ -472,6 +595,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                                         offset,
                                                       );
                                                   setState(() {
+                                                    _cameraRevision++;
                                                     _points[i] = point;
                                                     _dirty = true;
                                                   });
@@ -572,6 +696,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                   icon: Icons.add,
                                   onPressed: () {
                                     _cameraTouched = true;
+                                    _cameraRevision++;
                                     _map.move(
                                       _map.camera.center,
                                       (_map.camera.zoom + 1).clamp(3, 22),
@@ -583,6 +708,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                   icon: Icons.remove,
                                   onPressed: () {
                                     _cameraTouched = true;
+                                    _cameraRevision++;
                                     _map.move(
                                       _map.camera.center,
                                       (_map.camera.zoom - 1).clamp(3, 22),
@@ -672,14 +798,20 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 16,
+                            runSpacing: 8,
                             children: [
-                              Expanded(
+                              SizedBox(
+                                width: math.max(
+                                  180,
+                                  (constraints.maxWidth - 32) * .6,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'POND AREA',
+                                      'MAPPED AREA',
                                       style: TextStyle(
                                         fontSize: 10,
                                         letterSpacing: 1,
@@ -738,33 +870,36 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                                   ],
                                 ),
                               ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    '${_points.length}',
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
+                              SizedBox(
+                                width: 96,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${_points.length}',
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
-                                  ),
-                                  const Text(
-                                    'Boundary points',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: AquaColors.muted,
+                                    const Text(
+                                      'Boundary points',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AquaColors.muted,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ],
                           ),
                           if (!widget.readOnly) ...[
                             Text(
                               _points.isEmpty
-                                  ? 'Find your pond, then tap Draw boundary. GPS is optional.'
+                                  ? 'Find your pond and tap around its edges. GPS is optional.'
                                   : _boundaryError ??
-                                        'This is the area you are saving. Drag corners to refine it.',
+                                        'Drag corners to refine the pond boundary.',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: _points.length >= 3 && !valid
@@ -837,7 +972,7 @@ class _PondBoundaryScreenState extends State<PondBoundaryScreen> {
                             const SizedBox(height: 5),
                             const Center(
                               child: Text(
-                                'Area preview · final area verified when you save',
+                                'Your entered Pond Size is used for calculations.',
                                 style: TextStyle(
                                   fontSize: 10,
                                   color: AquaColors.muted,

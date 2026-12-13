@@ -1,3 +1,4 @@
+import 'session_provider.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,7 +10,10 @@ import 'buyer_join_repository.dart';
 typedef HarvestRow = Map<String, dynamic>;
 const opportunityColumns =
     'id,farm_name,pond_name,location,species,count_per_kg,estimated_biomass_kg,harvest_date,details,status,winning_price_per_kg,created_at,closed_at';
-final harvestDeskProvider = Provider((ref) => HarvestDeskRepository());
+final harvestDeskProvider = Provider((ref) {
+  ref.watch(authUserIdProvider);
+  return HarvestDeskRepository();
+});
 final buyerHarvestInvitesProvider = FutureProvider(
   (ref) => ref.watch(harvestDeskProvider).invitations(),
 );
@@ -61,7 +65,7 @@ class HarvestDeskRepository {
             'farm_name': 'Demo Coastal Farm',
             'pond_name': 'South pond',
             'location': 'Andhra Pradesh',
-            'species': 'TIGER',
+            'species': 'VANNAMEI',
             'count_per_kg': 40,
             'estimated_biomass_kg': 1800,
             'harvest_date': '2026-09-19',

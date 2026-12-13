@@ -94,6 +94,50 @@ void main() {
       120,
     ); // Never silently clamp.
   });
+  test('product dosage uses acres, feet and ppm', () {
+    expect(
+      ChartCalculations.pondWaterVolumeLiters(1, 1),
+      closeTo(1233481.83754752, 1e-6),
+    );
+    expect(
+      ChartCalculations.productAmount(1, 1, 25),
+      closeTo(30.837045938688, 1e-9),
+    );
+    expect(
+      ChartCalculations.productAmount(100000 / 4046.8564224, 2 / .3048, 25),
+      closeTo(5000, 1e-9),
+    );
+  });
+  test('disinfectant dosage accounts for purity and full bag purchase', () {
+    final result = ChartCalculations.disinfectantProductAmount(
+      areaAcres: 1,
+      depthFeet: 5,
+      chlorinePercentage: 30,
+      targetPpm: 25,
+    );
+    expect(result.waterLitres, closeTo(6167409.2, 1e-7));
+    expect(result.activeChlorineKg, closeTo(154.18523, 1e-9));
+    expect(result.productKg, closeTo(513.9507666667, 1e-9));
+    expect(result.bagsRequired, closeTo(20.5580306667, 1e-9));
+    expect(result.fullBagsToPurchase, 21);
+
+    final pure = ChartCalculations.disinfectantProductAmount(
+      areaAcres: 1,
+      depthFeet: 1,
+      chlorinePercentage: 100,
+      targetPpm: 1,
+    );
+    expect(pure.productKg, pure.activeChlorineKg);
+    expect(
+      () => ChartCalculations.disinfectantProductAmount(
+        areaAcres: 1,
+        depthFeet: 5,
+        chlorinePercentage: 101,
+        targetPpm: 25,
+      ),
+      throwsFormatException,
+    );
+  });
   test('invalid values and unsupported count ranges fail explicitly', () {
     for (final count in [
       0.0,
@@ -132,6 +176,18 @@ void main() {
       );
       expect(
         () => ChartCalculations.survivalPercent(80000, value),
+        throwsFormatException,
+      );
+      expect(
+        () => ChartCalculations.productAmount(value, 5, 25),
+        throwsFormatException,
+      );
+      expect(
+        () => ChartCalculations.productAmount(1, value, 25),
+        throwsFormatException,
+      );
+      expect(
+        () => ChartCalculations.productAmount(1, 5, value),
         throwsFormatException,
       );
     }

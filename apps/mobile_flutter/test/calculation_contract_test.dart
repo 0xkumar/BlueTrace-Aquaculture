@@ -72,7 +72,7 @@ void main() {
     );
   });
 
-  test('insights are gated until DOC 15', () {
-    expect(PondCalculations.insightsStartDoc, 15);
+  test('insights begin on stocking day DOC 0', () {
+    expect(PondCalculations.insightsStartDoc, 0);
   });
 }

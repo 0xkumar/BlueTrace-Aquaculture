@@ -1,3 +1,4 @@
+import '../../core/widgets/session_draft.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import '../../core/data/app_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/role_nav.dart';
+import '../../core/widgets/form_control_design.dart';
 
 final buyerDealsProvider = FutureProvider(
   (ref) => ref.watch(appRepositoryProvider).buyerDeals(),
@@ -41,7 +43,7 @@ class BuyerHomeScreen extends ConsumerWidget {
                 colors: [AquaColors.brandSoft, AquaColors.mist],
               ),
               border: Border.all(color: AquaColors.line, width: 1.25),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -52,7 +54,7 @@ class BuyerHomeScreen extends ConsumerWidget {
                   style: TextStyle(
                     color: AquaColors.ink,
                     fontSize: 28,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -179,8 +181,8 @@ class _LightEyebrow extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text.toUpperCase(),
     style: const TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w800,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
       letterSpacing: .6,
       color: AquaColors.muted,
     ),
@@ -195,7 +197,7 @@ class _DealListTile extends StatelessWidget {
     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
     title: Text(
       '${deal.pondName} · Count ${deal.count.toStringAsFixed(0)}',
-      style: const TextStyle(fontWeight: FontWeight.w800),
+      style: const TextStyle(fontWeight: FontWeight.w700),
     ),
     subtitle: Text(
       '${deal.counterparty} · ₹${deal.price.toStringAsFixed(0)}/kg',
@@ -218,7 +220,50 @@ class BuyerPricesScreen extends ConsumerStatefulWidget {
   ConsumerState<BuyerPricesScreen> createState() => _BuyerPricesScreenState();
 }
 
-class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen> {
+class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen>
+    with SessionDraftMixin<BuyerPricesScreen> {
+  @override
+  String get sessionDraftKey => 'buyer/prices';
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<Species>(
+      'species',
+      () => species,
+      (value) => species = value,
+    ),
+    SessionDraftValue<Map<int, double?>>(
+      'prices',
+      () => Map<int, double?>.of(prices),
+      (value) {
+        prices
+          ..clear()
+          ..addAll(value);
+      },
+    ),
+  ];
+
+  final priceControllers = <String, TextEditingController>{};
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers =>
+      priceControllers;
+  @override
+  void initState() {
+    super.initState();
+    for (final c in counts) {
+      priceControllers['$c'] = TextEditingController(
+        text: prices[c]?.toStringAsFixed(0) ?? '',
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in priceControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
   final counts = [30, 40, 50, 60, 70, 80, 90, 100];
   final prices = <int, double?>{40: 410, 50: 365, 60: 330};
   Species species = Species.vannamei;
@@ -232,12 +277,15 @@ class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen> {
       error = null;
     });
     try {
-      await ref
-          .read(appRepositoryProvider)
-          .publishBuyerPrices(
-            species: species,
-            prices: {for (final c in counts) c: prices[c]},
-          );
+      await submitSessionDraft(
+        () => ref
+            .read(appRepositoryProvider)
+            .publishBuyerPrices(
+              species: species,
+              prices: {for (final c in counts) c: prices[c]},
+            ),
+      );
+      clearSessionDraft();
       if (mounted) setState(() => published = true);
     } catch (e) {
       if (mounted) setState(() => error = 'Prices could not be published: $e');
@@ -265,16 +313,9 @@ class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen> {
     child: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SegmentedButton<Species>(
-          segments: const [
-            ButtonSegment(value: Species.vannamei, label: Text('Vannamei')),
-            ButtonSegment(value: Species.tiger, label: Text('Tiger')),
-          ],
-          selected: {species},
-          onSelectionChanged: (v) => setState(() {
-            species = v.first;
-            published = false;
-          }),
+        const Text(
+          'Vannamei prices',
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 12),
         Card(
@@ -285,6 +326,7 @@ class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen> {
                 for (final c in counts)
                   _PriceEditRow(
                     count: c,
+                    controller: priceControllers['$c']!,
                     value: prices[c],
                     onChanged: (v) => setState(() {
                       prices[c] = v;
@@ -324,10 +366,12 @@ class _BuyerPricesScreenState extends ConsumerState<BuyerPricesScreen> {
 class _PriceEditRow extends StatefulWidget {
   const _PriceEditRow({
     required this.count,
+    required this.controller,
     required this.value,
     required this.onChanged,
   });
   final int count;
+  final TextEditingController controller;
   final double? value;
   final ValueChanged<double?> onChanged;
   @override
@@ -335,9 +379,7 @@ class _PriceEditRow extends StatefulWidget {
 }
 
 class _PriceEditRowState extends State<_PriceEditRow> {
-  late final TextEditingController controller = TextEditingController(
-    text: widget.value?.toStringAsFixed(0) ?? '',
-  );
+  TextEditingController get controller => widget.controller;
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: 10),
@@ -349,12 +391,13 @@ class _PriceEditRowState extends State<_PriceEditRow> {
         Expanded(
           child: Text(
             'Count ${widget.count}',
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
         SizedBox(
           width: 136,
           child: TextField(
+            style: FormControlDesign.value,
             controller: controller,
             keyboardType: TextInputType.number,
             textAlign: TextAlign.right,
@@ -546,7 +589,7 @@ class BuyerPurchasesScreen extends ConsumerWidget {
                         contentPadding: const EdgeInsets.all(16),
                         title: Text(
                           h.pondName,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text('${h.harvestDate} · ${h.counterparty}'),
                         trailing: StatusChip(
@@ -576,7 +619,18 @@ class BuyerHarvestScreen extends ConsumerStatefulWidget {
   ConsumerState<BuyerHarvestScreen> createState() => _BuyerHarvestScreenState();
 }
 
-class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen> {
+class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen>
+    with SessionDraftMixin<BuyerHarvestScreen> {
+  @override
+  String get sessionDraftKey => 'buyer/harvest/${widget.harvestId}';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'count': count,
+    'weight': weight,
+    'price': price,
+    'notes': notes,
+  };
+
   final count = TextEditingController(),
       weight = TextEditingController(),
       price = TextEditingController(),
@@ -595,15 +649,18 @@ class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen> {
     }
     setState(() => busy = true);
     try {
-      await ref
-          .read(appRepositoryProvider)
-          .submitHarvest(
-            harvestId: widget.harvestId,
-            count: c,
-            weightKg: w,
-            pricePerKg: p,
-            notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
-          );
+      await submitSessionDraft(
+        () => ref
+            .read(appRepositoryProvider)
+            .submitHarvest(
+              harvestId: widget.harvestId,
+              count: c,
+              weightKg: w,
+              pricePerKg: p,
+              notes: notes.text.trim().isEmpty ? null : notes.text.trim(),
+            ),
+      );
+      clearSessionDraft();
       ref.invalidate(harvestsProvider);
       if (mounted) {
         setState(
@@ -637,12 +694,14 @@ class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen> {
             child: Column(
               children: [
                 TextField(
+                  style: FormControlDesign.value,
                   controller: count,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Count'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  style: FormControlDesign.value,
                   controller: weight,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -652,6 +711,7 @@ class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  style: FormControlDesign.value,
                   controller: price,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -662,6 +722,7 @@ class _BuyerHarvestScreenState extends ConsumerState<BuyerHarvestScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  style: FormControlDesign.value,
                   controller: notes,
                   maxLines: 2,
                   decoration: const InputDecoration(
@@ -758,7 +819,7 @@ class _ValueRow extends StatelessWidget {
           child: Text(
             value,
             textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
       ],

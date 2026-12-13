@@ -1,3 +1,4 @@
+import 'session_provider.dart';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
 import '../domain/mobile_number.dart';
+import '../models/models.dart';
 
 class BuyerJoinRequest {
   const BuyerJoinRequest(this.data);
@@ -23,7 +25,10 @@ class BuyerJoinRequest {
   bool get rejected => status == 'REJECTED';
 }
 
-final buyerJoinRepositoryProvider = Provider((ref) => BuyerJoinRepository());
+final buyerJoinRepositoryProvider = Provider((ref) {
+  ref.watch(authUserIdProvider);
+  return BuyerJoinRepository();
+});
 final myBuyerJoinRequestProvider = FutureProvider(
   (ref) => ref.watch(buyerJoinRepositoryProvider).current(),
 );
@@ -63,6 +68,9 @@ class BuyerJoinRepository {
     required bool tiger,
     required String notes,
   }) async {
+    if (!vannamei || tiger) {
+      SpeciesPolicy.requireEnabled(Species.tiger);
+    }
     final name = buyerName.trim();
     final contact = contactPerson.trim();
     final phone = normalizeMobile(mobile);

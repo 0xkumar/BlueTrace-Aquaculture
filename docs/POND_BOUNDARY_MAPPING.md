@@ -1,4 +1,12 @@
-# Pond boundary mapping
+# Pond boundary mapping (historical)
+
+BlueTrace 1.7.93 restores boundary drawing with a separate location outline and manually entered size. See [Current pond boundary location](POND_BOUNDARY_LOCATION.md). The remainder documents the earlier area-derived implementation.
+
+BlueTrace 1.7.92 restores a separate **location pin**, described in
+[Pond location pin](POND_LOCATION_PIN.md). It keeps manually entered size and
+depth. The boundary-drawing workflow below remains historical.
+
+Map selection has been removed from the current app. Create Pond now accepts a name, size in acres/hectares, and depth in feet/meters using the Start Cycle form design. Apply `supabase/migrations/202610280004_manual_pond_measurements.sql` for this flow. Existing geographic records remain readable. The details below describe the earlier mapping implementation.
 
 Create pond → enter details → **Mark Pond on Map** → find the pond → **Draw boundary** → tap its corners → **Confirm Pond Boundary** → **Save Pond**.
 

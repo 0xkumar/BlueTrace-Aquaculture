@@ -1,3 +1,4 @@
+import '../../core/widgets/session_draft.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import '../../core/data/buyer_join_repository.dart';
 import '../../core/data/harvest_desk_repository.dart';
 import '../../core/widgets/common.dart';
 import '../auth/auth_screens.dart';
+import '../../core/widgets/form_control_design.dart';
 
 class BuyerOpportunitiesScreen extends ConsumerStatefulWidget {
   const BuyerOpportunitiesScreen({super.key});
@@ -47,6 +49,11 @@ class _BuyerOpportunitiesScreenState
       title: 'Harvest opportunities',
       eyebrow: 'Private quotes · BlueTrace',
       actions: [
+        IconButton(
+          tooltip: 'Ask Expert',
+          onPressed: () => context.push('/farmer/ask-expert'),
+          icon: const Icon(Icons.forum_outlined),
+        ),
         IconButton(
           tooltip: 'Refresh offers',
           onPressed: () => ref.invalidate(buyerHarvestInvitesProvider),
@@ -100,7 +107,24 @@ class _OpportunityCard extends ConsumerStatefulWidget {
   ConsumerState<_OpportunityCard> createState() => _OpportunityCardState();
 }
 
-class _OpportunityCardState extends ConsumerState<_OpportunityCard> {
+class _OpportunityCardState extends ConsumerState<_OpportunityCard>
+    with SessionDraftMixin<_OpportunityCard> {
+  @override
+  String get sessionDraftKey => 'buyer/offer/$id';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'message': message,
+    'price': price,
+  };
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<bool>(
+      'expanded',
+      () => expanded,
+      (value) => expanded = value,
+    ),
+  ];
+
   final message = TextEditingController(), price = TextEditingController();
   bool busy = false, expanded = false;
   String? error;
@@ -126,7 +150,10 @@ class _OpportunityCardState extends ConsumerState<_OpportunityCard> {
       if (price.text.trim().isNotEmpty && amount == null) {
         throw const FormatException('Enter a numeric price per kg.');
       }
-      await ref.read(harvestDeskProvider).send(id, message.text, amount);
+      await submitSessionDraft(
+        () => ref.read(harvestDeskProvider).send(id, message.text, amount),
+      );
+      clearSessionDraft();
       message.clear();
       price.clear();
       ref.invalidate(harvestMessagesProvider(id));
@@ -248,7 +275,7 @@ class _OpportunityCardState extends ConsumerState<_OpportunityCard> {
                                     .replaceFirst('T', ' ')
                                     .substring(0, 16),
                                 style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   color: AquaColors.muted,
                                 ),
                               ),
@@ -261,6 +288,7 @@ class _OpportunityCardState extends ConsumerState<_OpportunityCard> {
           if (open) ...[
             const SizedBox(height: 12),
             TextField(
+              style: FormControlDesign.value,
               controller: message,
               maxLength: 2000,
               minLines: 2,
@@ -271,6 +299,7 @@ class _OpportunityCardState extends ConsumerState<_OpportunityCard> {
             ),
             const SizedBox(height: 10),
             TextField(
+              style: FormControlDesign.value,
               controller: price,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,

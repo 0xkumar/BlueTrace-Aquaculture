@@ -3,7 +3,7 @@
 /// Biological percentages are intentionally supplied by the caller because the
 /// production values are versioned in the backend and require domain approval.
 abstract final class PondCalculations {
-  static const insightsStartDoc = 15;
+  static const insightsStartDoc = 0;
 
   static double averageBodyWeightFromCount(double countPerKg) {
     if (!countPerKg.isFinite || countPerKg <= 0) {

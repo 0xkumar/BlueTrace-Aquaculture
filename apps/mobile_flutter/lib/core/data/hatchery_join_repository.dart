@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
 import '../domain/mobile_number.dart';
+import '../models/models.dart';
 
 class HatcheryJoinRequest {
   const HatcheryJoinRequest(this.data);
@@ -65,6 +66,9 @@ class HatcheryJoinRepository {
     required bool tiger,
     required String notes,
   }) async {
+    if (!vannamei || tiger) {
+      SpeciesPolicy.requireEnabled(Species.tiger);
+    }
     final name = hatcheryName.trim();
     final contact = contactPerson.trim();
     final phone = normalizeMobile(mobile);

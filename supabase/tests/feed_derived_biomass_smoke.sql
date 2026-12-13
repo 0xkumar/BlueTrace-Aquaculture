@@ -20,25 +20,28 @@ insert into public.feed_products(id,brand,product_name,species_scope) values(
 );
 
 insert into public.ponds(
-  id,farm_id,name,species,stocking_date,purchased_pl,bonus_pl,created_by
+  id,farm_id,name,species,stocking_date,purchased_pl,bonus_pl,created_by,boundary_geojson
 ) values
   (
     '34000000-0000-0000-0000-000000000001',
     '32000000-0000-0000-0000-000000000001',
     'DOC 1 Pond','TIGER',current_date,100000,0,
-    '31000000-0000-0000-0000-000000000001'
+    '31000000-0000-0000-0000-000000000001',
+    '{"type":"Polygon","coordinates":[[[81,16],[81.001,16],[81.001,16.001],[81,16]]]}'
   ),
   (
     '34000000-0000-0000-0000-000000000002',
     '32000000-0000-0000-0000-000000000001',
     'DOC 20 Pond','TIGER',current_date-19,100000,0,
-    '31000000-0000-0000-0000-000000000001'
+    '31000000-0000-0000-0000-000000000001',
+    '{"type":"Polygon","coordinates":[[[81,16],[81.001,16],[81.001,16.001],[81,16]]]}'
   ),
   (
     '34000000-0000-0000-0000-000000000003',
     '32000000-0000-0000-0000-000000000001',
     'DOC 20 Feed Only','TIGER',current_date-19,100000,0,
-    '31000000-0000-0000-0000-000000000001'
+    '31000000-0000-0000-0000-000000000001',
+    '{"type":"Polygon","coordinates":[[[81,16],[81.001,16],[81.001,16.001],[81,16]]]}'
   );
 
 insert into public.count_samples(

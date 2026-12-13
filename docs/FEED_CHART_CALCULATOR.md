@@ -52,12 +52,14 @@ Results are cleared on changes to inputs, species, tool, or units.
 
 ## Check examples
 
-The landing page defaults to Vannamei, with a Monodon switch alongside it.
+The current app offers Vannamei only. Legacy Tiger/Monodon calculator links
+use Vannamei calculations; the original Monodon chart remains available in
+the domain layer for a future release.
 Four gradient menu cards open separate feed, survival, biomass and density
 pages. Inputs have example placeholders, not prefilled values. Optional
 survival percentage inputs and calculation workings are collapsed; the full
-chart opens separately. Back returns to the menu and preserves the species,
-including when a detail page was opened directly.
+chart opens separately. Back returns to the Vannamei calculator menu, including when a detail page
+was opened directly.
 
 | Inputs | Result |
 | --- | --- |

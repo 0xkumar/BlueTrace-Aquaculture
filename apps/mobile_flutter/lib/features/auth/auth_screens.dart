@@ -1,22 +1,40 @@
+import '../../core/widgets/session_draft.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/theme.dart';
+import '../farmer/compact_record_controls.dart';
+import '../farmer/record_form_focus.dart';
 import '../../core/widgets/page_navigation.dart';
 import '../../core/config/app_config.dart';
+import '../../core/auth/email_otp_controller.dart';
 import '../../core/data/buyer_join_repository.dart';
 import '../../core/domain/mobile_number.dart';
 import '../../core/data/app_repository.dart';
 import '../../core/data/hatchery_join_repository.dart';
+import 'startup_screen.dart';
+import '../../core/widgets/form_control_design.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    this.emailOtpController,
+    this.onAuthenticated,
+    this.authStateChanges,
+    this.showStartup = false,
+  });
+
+  final EmailOtpController? emailOtpController;
+  final Future<void> Function()? onAuthenticated;
+  final Stream<AuthState>? authStateChanges;
+  final bool showStartup;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -26,16 +44,63 @@ enum _LoginMethod { email, phone }
 const _demoAccountPhoneKey = 'aqualedger.demo.account-phone.v1';
 const _demoFarmKey = 'aqualedger.demo.farm.v1';
 
-class _LoginScreenState extends State<LoginScreen> {
+const demoLoginPhones = <String>{
+  '+919912744675',
+  '+919949323142',
+  '+918465914511',
+  '+919912345678',
+};
+
+bool isDemoLoginPhone(String value) {
+  try {
+    return demoLoginPhones.contains(normalizeMobile(value));
+  } on FormatException {
+    return false;
+  }
+}
+
+String _demoRoleKey(String phone) =>
+    "aqualedger.demo.role.${phone.substring(1)}.v1";
+
+class _LoginScreenState extends State<LoginScreen>
+    with SessionDraftMixin<LoginScreen> {
+  @override
+  String get sessionDraftKey => 'login/contact';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'phone': phone,
+    'email': email,
+  };
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<_LoginMethod>(
+      'loginMethod',
+      () => loginMethod,
+      (value) => loginMethod = value,
+    ),
+  ];
+
   final phone = TextEditingController(text: '+91 ');
   final email = TextEditingController();
   final otpCode = TextEditingController();
+  final emailCode = TextEditingController();
+  final emailFocus = FocusNode();
+  final emailCodeFocus = FocusNode();
+  EmailOtpController? emailLogin;
+  bool ownsEmailController = false;
+  bool sessionVerified = false;
+  bool authenticationHandled = false;
   late _LoginMethod loginMethod;
   StreamSubscription<AuthState>? authSubscription;
+  Timer? startupTimer;
   bool otpSent = false;
-  bool emailLinkSent = false;
+  bool get emailCodeSent => emailLogin?.codeSent ?? false;
+  bool get emailAvailable => emailLogin != null;
+  bool get demoLogin => !AppConfig.hasSupabase && !emailAvailable;
+  bool get isBusy => busy || (emailLogin?.busy ?? false) || routingAfterSignIn;
   bool busy = false;
   bool routingAfterSignIn = false;
+  bool showingStartup = false;
   String? error;
 
   String get normalizedPhone =>
@@ -44,28 +109,77 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    // The existing no-config APK remains a simple mobile-OTP demo. A real
-    // Supabase build opens with the free email option instead.
-    loginMethod = AppConfig.hasSupabase
-        ? _LoginMethod.email
-        : _LoginMethod.phone;
-    if (AppConfig.hasSupabase) {
-      authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen(
-        (state) {
-          final hasSession = state.session != null;
-          if (hasSession &&
-              (state.event == AuthChangeEvent.signedIn ||
-                  state.event == AuthChangeEvent.initialSession)) {
-            unawaited(_continueAfterAuthentication());
-          }
-        },
+    showingStartup = widget.showStartup;
+    emailLogin = widget.emailOtpController;
+    if (emailLogin == null && AppConfig.hasSupabase) {
+      ownsEmailController = true;
+      emailLogin = EmailOtpController(
+        gateway: SupabaseEmailOtpGateway(
+          Supabase.instance.client,
+          redirectTo: kIsWeb ? null : AppConfig.authRedirectUrl,
+        ),
+      );
+    }
+    emailLogin?.addListener(_emailStateChanged);
+    loginMethod = emailAvailable ? _LoginMethod.email : _LoginMethod.phone;
+    final events =
+        widget.authStateChanges ??
+        (AppConfig.hasSupabase
+            ? Supabase.instance.client.auth.onAuthStateChange
+            : null);
+    authSubscription = events?.listen((state) {
+      if (showingStartup && state.event == AuthChangeEvent.signedOut) {
+        if (mounted) setState(() => sessionVerified = false);
+        return;
+      }
+      if (state.session != null &&
+          (state.event == AuthChangeEvent.signedIn ||
+              state.event == AuthChangeEvent.initialSession)) {
+        if (mounted) setState(() => sessionVerified = true);
+        if (!showingStartup) unawaited(_continueAfterAuthentication());
+      }
+    });
+    if (showingStartup) {
+      startupTimer = Timer(
+        const Duration(milliseconds: 1200),
+        () => unawaited(_restoreStartupSession()),
       );
     }
   }
 
+  Future<void> _restoreStartupSession() async {
+    if (!mounted) return;
+    try {
+      final hasSession = AppConfig.hasSupabase
+          ? Supabase.instance.client.auth.currentSession != null
+          : sessionVerified;
+      if (hasSession) {
+        setState(() => sessionVerified = true);
+        await _continueAfterAuthentication();
+      }
+    } finally {
+      // A successful context.go still awaits the router's access checks.
+      // Keep startup visible until its route is replaced, including a redirect
+      // to /login when the saved account no longer has workspace access.
+      if (mounted && !authenticationHandled) {
+        setState(() => showingStartup = false);
+      }
+    }
+  }
+
+  void _emailStateChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    startupTimer?.cancel();
     authSubscription?.cancel();
+    emailLogin?.removeListener(_emailStateChanged);
+    if (ownsEmailController) emailLogin?.dispose();
+    emailCode.dispose();
+    emailFocus.dispose();
+    emailCodeFocus.dispose();
     phone.dispose();
     email.dispose();
     otpCode.dispose();
@@ -76,53 +190,157 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       loginMethod = value;
       otpSent = false;
-      emailLinkSent = false;
+      emailLogin?.changeEmail();
+      emailCode.clear();
       otpCode.clear();
       error = null;
     });
   }
 
-  String _friendlyAuthError(AuthException exception) {
-    final message = exception.message.toLowerCase();
-    if (message.contains('email rate limit') ||
-        message.contains('over_email_send_rate_limit')) {
-      return 'Too many sign-in emails were requested. Please wait up to an hour, then request one new link.';
-    }
-    if (message.contains('rate limit') ||
-        message.contains('too many requests')) {
-      return 'Too many sign-in attempts were made. Please wait a few minutes before trying again.';
-    }
-    return exception.message;
+  Future<void> _requestEmailCode() async {
+    if (isBusy || emailLogin == null) return;
+    setState(() => error = null);
+    FocusScope.of(context).unfocus();
+    final sent = await emailLogin!.request(email.text);
+    if (!mounted || !sent) return;
+    emailCode.clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && emailCodeSent && !sessionVerified) {
+        emailCodeFocus.requestFocus();
+      }
+    });
   }
 
-  Future<void> _sendEmailLink() async {
-    final address = email.text.trim().toLowerCase();
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
-      setState(() => error = 'Enter a valid email address.');
-      return;
-    }
+  Future<void> _resendEmailCode() async {
+    if (isBusy || !(emailLogin?.canResend ?? false)) return;
+    setState(() => error = null);
+    final sent = await emailLogin!.resend();
+    if (!mounted || !sent) return;
+    emailCode.clear();
+    emailCodeFocus.requestFocus();
+  }
+
+  void _changeEmailAddress() {
+    if (routingAfterSignIn || !(emailLogin?.changeEmail() ?? false)) return;
     setState(() {
-      busy = true;
       error = null;
+      emailCode.clear();
     });
-    try {
-      await Supabase.instance.client.auth.signInWithOtp(
-        email: address,
-        emailRedirectTo: kIsWeb ? null : AppConfig.authRedirectUrl,
-      );
-      if (mounted) setState(() => emailLinkSent = true);
-    } on AuthException catch (e) {
-      if (mounted) setState(() => error = _friendlyAuthError(e));
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => error =
-              'Could not send the sign-in link. Check your connection and try again.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) emailFocus.requestFocus();
+    });
+  }
+
+  Future<void> _verifyEmailCode() async {
+    if (isBusy || emailLogin == null) return;
+    setState(() => error = null);
+    FocusScope.of(context).unfocus();
+    final verified = await emailLogin!.verify(emailCode.text);
+    if (!mounted || !verified) return;
+    emailCode.clear();
+    setState(() => sessionVerified = true);
+    await _continueAfterAuthentication();
+  }
+
+  Widget _emailCodeFields() {
+    final controller = emailLogin!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AquaColors.successSoft,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFB9E2D1)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Code sent to',
+                style: TextStyle(color: AquaColors.muted),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                controller.sentEmail!,
+                key: const ValueKey('email-code-recipient'),
+                style: const TextStyle(
+                  color: AquaColors.brandStrong,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text('Check your email on any device.'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          style: FormControlDesign.value,
+          key: const ValueKey('email-otp-code'),
+          controller: emailCode,
+          focusNode: emailCodeFocus,
+          enabled: !isBusy,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: 10,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: isBusy ? null : (_) => _verifyEmailCode(),
+          decoration: InputDecoration(
+            labelText: 'Email code',
+            hintText: 'Enter the code from your email',
+            counterText: '',
+            errorText: controller.error,
+            errorMaxLines: 4,
+            prefixIcon: const Icon(Icons.password_rounded),
+          ),
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          key: const ValueKey('email-verify-code'),
+          onPressed:
+              isBusy ||
+                  !RegExp(r'^[0-9]{6,10}$').hasMatch(emailCode.text.trim())
+              ? null
+              : _verifyEmailCode,
+          icon: controller.verifying || routingAfterSignIn
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.verified_user_outlined),
+          label: Text(
+            controller.verifying ? 'Verifying…' : 'Verify & continue',
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          key: const ValueKey('email-resend-code'),
+          onPressed: isBusy || !controller.canResend ? null : _resendEmailCode,
+          child: Text(
+            controller.sending
+                ? 'Sending code…'
+                : controller.resendSeconds > 0
+                ? 'Resend code in ${controller.resendSeconds}s'
+                : 'Resend code',
+          ),
+        ),
+        TextButton.icon(
+          key: const ValueKey('email-change-address'),
+          onPressed: controller.verifying || routingAfterSignIn
+              ? null
+              : _changeEmailAddress,
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          label: const Text('Use another email'),
+        ),
+      ],
+    );
   }
 
   Future<void> _signInWithGoogle() async {
@@ -161,15 +379,20 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       return;
     }
+    final verifiedPhone = normalizeMobile(normalizedPhone);
+    if (!AppConfig.hasSupabase && !demoLoginPhones.contains(verifiedPhone)) {
+      setState(
+        () => error = 'Use one of the approved BlueTrace test mobile numbers.',
+      );
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
     });
     try {
       if (AppConfig.hasSupabase) {
-        await Supabase.instance.client.auth.signInWithOtp(
-          phone: normalizeMobile(normalizedPhone),
-        );
+        await Supabase.instance.client.auth.signInWithOtp(phone: verifiedPhone);
       }
       if (mounted) setState(() => otpSent = true);
     } on AuthException catch (e) {
@@ -203,17 +426,16 @@ class _LoginScreenState extends State<LoginScreen> {
           token: otpCode.text.trim(),
           type: OtpType.sms,
         );
+      } else if (!demoLoginPhones.contains(verifiedPhone)) {
+        throw const AuthException(
+          'Use one of the approved BlueTrace test mobile numbers.',
+        );
       } else if (otpCode.text.trim() != '123456') {
         throw const AuthException('Demo code is 123456.');
       } else {
         final prefs = await SharedPreferences.getInstance();
-        final savedPhone = prefs.getString(_demoAccountPhoneKey);
-        if (savedPhone != null && savedPhone != verifiedPhone) {
-          throw const AuthException(
-            'This on-device demo workspace belongs to another mobile number. Sign in with the same number to restore its data.',
-          );
-        }
         await prefs.setString(_demoAccountPhoneKey, verifiedPhone);
+        if (mounted) SessionDraftScope.endSession(context);
       }
       await _continueAfterAuthentication();
     } on AuthException catch (e) {
@@ -231,19 +453,45 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _continueAfterAuthentication() async {
-    if (!mounted || routingAfterSignIn) return;
-    routingAfterSignIn = true;
+    if (!mounted || routingAfterSignIn || authenticationHandled) return;
+    setState(() {
+      routingAfterSignIn = true;
+      error = null;
+    });
     try {
+      if (widget.onAuthenticated != null) {
+        await widget.onAuthenticated!();
+        authenticationHandled = true;
+        return;
+      }
       if (!AppConfig.hasSupabase) {
         final prefs = await SharedPreferences.getInstance();
+        final phone = prefs.getString(_demoAccountPhoneKey);
         final savedFarm = prefs.getString(_demoFarmKey)?.trim();
-        if (mounted) {
-          context.go(
+        final savedRole = phone == null
+            ? null
+            : prefs.getString(_demoRoleKey(phone));
+        final role =
+            savedRole ??
+            (phone == '+919912744675' &&
+                    savedFarm != null &&
+                    savedFarm.isNotEmpty
+                ? 'FARMER'
+                : null);
+        if (phone != null && savedRole == null && role != null) {
+          await prefs.setString(_demoRoleKey(phone), role);
+        }
+        final destination = switch (role) {
+          'FARMER' =>
             savedFarm != null && savedFarm.isNotEmpty
                 ? '/farmer/home'
-                : '/role',
-          );
-        }
+                : '/farmer/onboarding',
+          'BUYER' => '/buyer/application',
+          'HATCHERY' => '/hatchery/application',
+          'TECHNICIAN' => '/technician/questions',
+          _ => '/role',
+        };
+        if (mounted) _openDestination(destination);
         return;
       }
       final db = Supabase.instance.client;
@@ -256,7 +504,11 @@ class _LoginScreenState extends State<LoginScreen> {
           .maybeSingle();
       final role = profile?['user_type'] as String?;
       if (role == null) {
-        if (mounted) context.go('/role');
+        if (mounted) _openDestination('/role');
+        return;
+      }
+      if (role == 'TECHNICIAN' || role == 'ADMIN') {
+        if (mounted) _openDestination('/technician/questions');
         return;
       }
       if (role == 'FARMER') {
@@ -278,14 +530,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     as List)
                 .isNotEmpty;
         if (mounted) {
-          context.go(ownsFarm || belongsToFarm ? '/farmer/home' : '/role');
+          _openDestination(
+            ownsFarm || belongsToFarm ? '/farmer/home' : '/role',
+          );
         }
         return;
       }
       if (role == 'BUYER') {
         final application = await BuyerJoinRepository().current();
         if (mounted) {
-          context.go(
+          _openDestination(
             application == null
                 ? '/buyer/onboarding'
                 : application.approved
@@ -306,7 +560,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     as List)
                 .isNotEmpty;
         if (approved) {
-          if (mounted) context.go('/hatchery/home');
+          if (mounted) _openDestination('/hatchery/home');
           return;
         }
         final applications = await db
@@ -315,7 +569,7 @@ class _LoginScreenState extends State<LoginScreen> {
             .eq('applicant_user_id', uid)
             .limit(1);
         if (mounted) {
-          context.go(
+          _openDestination(
             (applications as List).isEmpty
                 ? '/hatchery/onboarding'
                 : '/hatchery/application',
@@ -323,7 +577,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         return;
       }
-      if (mounted) context.go('/role');
+      if (mounted) _openDestination('/role');
     } on AuthException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
@@ -334,12 +588,39 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
     } finally {
-      routingAfterSignIn = false;
+      if (mounted) {
+        setState(() => routingAfterSignIn = false);
+      } else {
+        routingAfterSignIn = false;
+      }
     }
   }
 
+  void _openDestination(String destination) {
+    if (!mounted) return;
+    authenticationHandled = true;
+    context.go(destination, extra: showingStartup ? startupHandoff : null);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (!widget.showStartup) return _buildSignIn(context);
+    return ColoredBox(
+      color: AquaColors.brand,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : startupTransitionDuration,
+        switchInCurve: Curves.easeInOut,
+        switchOutCurve: Curves.easeInOut,
+        child: showingStartup
+            ? const BlueTraceStartupScreen()
+            : _buildSignIn(context),
+      ),
+    );
+  }
+
+  Widget _buildSignIn(BuildContext context) => Scaffold(
     body: LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -352,9 +633,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xFFE8F4EE),
-                      Color(0xFFF8FBF9),
-                      Color(0xFFE5F1ED),
+                      AquaColors.brandSoft,
+                      AquaColors.background,
+                      AquaColors.surfaceHigh,
                     ],
                   ),
                 ),
@@ -401,7 +682,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
                       child: Column(
                         children: [
-                          const _LoginBrand(compact: true),
+                          _LoginBrand(
+                            compact: true,
+                            showIntro: !emailCodeSent && !sessionVerified,
+                          ),
                           const SizedBox(height: 22),
                           _buildLoginCard(context),
                         ],
@@ -415,29 +699,37 @@ class _LoginScreenState extends State<LoginScreen> {
   );
 
   Widget _buildLoginCard(BuildContext context) {
-    final title = emailLinkSent
-        ? 'Check your inbox'
+    final title = sessionVerified
+        ? 'Account verified'
+        : emailCodeSent
+        ? 'Enter code'
         : otpSent
         ? 'Enter your security code'
         : 'Welcome back';
-    final detail = emailLinkSent
-        ? 'We sent a secure sign-in link to the address below.'
+    final detail = sessionVerified
+        ? 'Your account is verified. Continue to your workspace.'
+        : emailCodeSent
+        ? 'Use the latest code from your email.'
         : otpSent
         ? 'Use the six-digit code sent to your mobile number.'
+        : loginMethod == _LoginMethod.email
+        ? 'Use your BlueTrace email to access your existing account.'
         : 'Sign in securely to continue to your BlueTrace workspace.';
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 470),
       child: Container(
         key: const ValueKey('login-card'),
-        padding: const EdgeInsets.all(28),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 360 ? 20 : 28,
+        ),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.96),
           borderRadius: BorderRadius.circular(30),
           border: Border.all(color: Colors.white, width: 1.5),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x24193C35),
+              color: AquaColors.shadow,
               blurRadius: 36,
               offset: Offset(0, 18),
             ),
@@ -467,8 +759,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     'SECURE ACCOUNT ACCESS',
                     style: TextStyle(
                       color: AquaColors.brand,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 1.1,
                     ),
                   ),
@@ -484,67 +776,44 @@ class _LoginScreenState extends State<LoginScreen> {
                 context,
               ).textTheme.bodyMedium?.copyWith(fontSize: 14.5),
             ),
-            const SizedBox(height: 24),
-            if (emailLinkSent)
+            if (demoLogin) ...[
+              const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.all(18),
+                key: const ValueKey('demo-data-notice'),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AquaColors.successSoft,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFB9E2D1)),
+                  color: AquaColors.brandSoft,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.mark_email_read_outlined,
-                          color: AquaColors.success,
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Sign-in link sent',
-                            style: TextStyle(
-                              color: AquaColors.ink,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      email.text.trim(),
-                      style: const TextStyle(
-                        color: AquaColors.brandStrong,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    const Text(
-                      'Open the newest email on this device. The link signs you in and opens your workspace.',
-                    ),
-                    const SizedBox(height: 4),
-                    TextButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => emailLinkSent = false),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('Use another email'),
-                    ),
-                  ],
+                child: const Text(
+                  'Demo mode: records here stay on this device. Open the original BlueTrace app to check your existing farm data.',
+                ),
+              ),
+            ],
+            const SizedBox(height: 24),
+            if (sessionVerified)
+              FilledButton(
+                key: const ValueKey('email-open-workspace'),
+                onPressed: isBusy || authenticationHandled
+                    ? null
+                    : _continueAfterAuthentication,
+                child: Text(
+                  routingAfterSignIn ? 'Opening workspace…' : 'Open workspace',
                 ),
               )
+            else if (emailCodeSent)
+              _emailCodeFields()
             else if (loginMethod == _LoginMethod.email) ...[
               TextField(
+                style: FormControlDesign.value,
+                key: const ValueKey('email-address'),
                 controller: email,
-                enabled: !busy,
+                focusNode: emailFocus,
+                enabled: !isBusy,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.done,
                 autofillHints: const [AutofillHints.email],
-                onSubmitted: busy ? null : (_) => _sendEmailLink(),
+                onSubmitted: isBusy ? null : (_) => _requestEmailCode(),
                 decoration: const InputDecoration(
                   labelText: 'Email address',
                   hintText: 'name@example.com',
@@ -553,8 +822,9 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 14),
               FilledButton.icon(
-                onPressed: busy ? null : _sendEmailLink,
-                icon: busy
+                key: const ValueKey('email-send-code'),
+                onPressed: isBusy ? null : _requestEmailCode,
+                icon: isBusy
                     ? const SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(
@@ -563,19 +833,18 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       )
                     : const Icon(Icons.arrow_forward_rounded),
-                label: Text(
-                  busy ? 'Sending secure link&' : 'Continue with email',
-                ),
+                label: Text(isBusy ? 'Sending code…' : 'Continue with email'),
               ),
             ] else ...[
               if (!otpSent)
                 TextField(
+                  style: FormControlDesign.value,
                   controller: phone,
-                  enabled: !busy,
+                  enabled: !isBusy,
                   keyboardType: TextInputType.phone,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.telephoneNumber],
-                  onSubmitted: busy ? null : (_) => _sendOtp(),
+                  onSubmitted: isBusy ? null : (_) => _sendOtp(),
                   decoration: const InputDecoration(
                     labelText: 'Mobile number',
                     hintText: '+91 98765 43210',
@@ -595,7 +864,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(width: 10),
                       Expanded(child: Text('Code sent to $normalizedPhone')),
                       TextButton(
-                        onPressed: busy
+                        onPressed: isBusy
                             ? null
                             : () => setState(() => otpSent = false),
                         child: const Text('Change'),
@@ -605,14 +874,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  style: FormControlDesign.value,
                   controller: otpCode,
-                  enabled: !busy,
+                  enabled: !isBusy,
                   autofocus: true,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.oneTimeCode],
                   maxLength: 6,
-                  onSubmitted: busy ? null : (_) => _verifyOtp(),
+                  onSubmitted: isBusy ? null : (_) => _verifyOtp(),
                   decoration: const InputDecoration(
                     labelText: '6-digit OTP',
                     hintText: '123456',
@@ -623,8 +893,8 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
               const SizedBox(height: 14),
               FilledButton.icon(
-                onPressed: busy ? null : (otpSent ? _verifyOtp : _sendOtp),
-                icon: busy
+                onPressed: isBusy ? null : (otpSent ? _verifyOtp : _sendOtp),
+                icon: isBusy
                     ? const SizedBox.square(
                         dimension: 18,
                         child: CircularProgressIndicator(
@@ -638,18 +908,19 @@ class _LoginScreenState extends State<LoginScreen> {
                             : Icons.arrow_forward_rounded,
                       ),
                 label: Text(
-                  busy
-                      ? 'Please wait&'
+                  isBusy
+                      ? 'Please wait…'
                       : (otpSent ? 'Verify & continue' : 'Send OTP'),
                 ),
               ),
               if (otpSent)
                 TextButton(
-                  onPressed: busy ? null : _sendOtp,
+                  onPressed: isBusy ? null : _sendOtp,
                   child: const Text('Resend code'),
                 ),
             ],
-            if (error != null) ...[
+            if ((emailLogin?.error ?? error) != null &&
+                (!emailCodeSent || sessionVerified)) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(13),
@@ -669,7 +940,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(width: 9),
                     Expanded(
                       child: Text(
-                        error!,
+                        (emailLogin?.error ?? error)!,
                         style: const TextStyle(
                           color: AquaColors.danger,
                           fontWeight: FontWeight.w700,
@@ -680,17 +951,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ],
-            if (AppConfig.hasSupabase && !emailLinkSent) ...[
+            if (emailAvailable && !emailCodeSent && !sessionVerified) ...[
               const SizedBox(height: 20),
               const _LoginDivider(),
               const SizedBox(height: 16),
               OutlinedButton.icon(
-                onPressed: busy ? null : _signInWithGoogle,
+                onPressed: isBusy ? null : _signInWithGoogle,
                 icon: const Text(
                   'G',
                   style: TextStyle(
                     fontSize: 19,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w700,
                     color: Color(0xFF4285F4),
                   ),
                 ),
@@ -698,7 +969,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 9),
               TextButton.icon(
-                onPressed: busy
+                onPressed: isBusy
                     ? null
                     : () => _chooseMethod(
                         loginMethod == _LoginMethod.email
@@ -713,14 +984,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 label: Text(
                   loginMethod == _LoginMethod.email
                       ? 'Use mobile OTP instead'
-                      : 'Use an email link instead',
+                      : 'Use email code instead',
                 ),
               ),
             ],
-            if (AppConfig.demoMode) ...[
+            if (demoLogin) ...[
               const SizedBox(height: 12),
               const Text(
-                'Demo mode � use OTP 123456',
+                'Demo mode: use OTP 123456',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AquaColors.muted, fontSize: 12),
               ),
@@ -735,7 +1006,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Text(
                     'Protected access for farmers, hatcheries and buyers',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AquaColors.muted, fontSize: 11.5),
+                    style: TextStyle(color: AquaColors.muted, fontSize: 12),
                   ),
                 ),
               ],
@@ -765,8 +1036,9 @@ class _LoginBackdropOrb extends StatelessWidget {
 }
 
 class _LoginBrand extends StatelessWidget {
-  const _LoginBrand({required this.compact});
+  const _LoginBrand({required this.compact, this.showIntro = true});
   final bool compact;
+  final bool showIntro;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -778,15 +1050,11 @@ class _LoginBrand extends StatelessWidget {
         decoration: compact
             ? null
             : BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFF174E42), Color(0xFF287562)],
-                ),
+                gradient: AquaColors.lagoonGradient,
                 borderRadius: BorderRadius.circular(38),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x30174E42),
+                    color: AquaColors.shadow,
                     blurRadius: 44,
                     offset: Offset(0, 22),
                   ),
@@ -819,82 +1087,86 @@ class _LoginBrand extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 14),
-                Text(
-                  'BlueTrace',
-                  style: TextStyle(
-                    color: compact ? AquaColors.brandStrong : Colors.white,
-                    fontSize: compact ? 22 : 25,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
+                Flexible(
+                  child: Text(
+                    'BlueTrace',
+                    style: TextStyle(
+                      color: compact ? AquaColors.brandStrong : Colors.white,
+                      fontSize: compact ? 22 : 25,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
+                    ),
                   ),
                 ),
               ],
             ),
-            SizedBox(height: compact ? 19 : 42),
-            Text(
-              'Welcome to BlueTrace',
-              style: TextStyle(
-                color: compact ? AquaColors.ink : Colors.white,
-                fontSize: compact ? 30 : 44,
-                height: 1.05,
-                fontWeight: FontWeight.w900,
-                letterSpacing: compact ? -0.8 : -1.4,
+            if (showIntro) ...[
+              SizedBox(height: compact ? 19 : 42),
+              Text(
+                'Welcome to BlueTrace',
+                style: TextStyle(
+                  color: compact ? AquaColors.ink : Colors.white,
+                  fontSize: compact ? 30 : 44,
+                  height: 1.05,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: compact ? -0.8 : -1.4,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Clear records. Trusted PL. Better farm decisions.',
-              style: TextStyle(
-                color: compact
-                    ? AquaColors.muted
-                    : Colors.white.withValues(alpha: 0.82),
-                fontSize: compact ? 15 : 18,
-                height: 1.45,
+              const SizedBox(height: 12),
+              Text(
+                'Clear records. Trusted PL. Better farm decisions.',
+                style: TextStyle(
+                  color: compact
+                      ? AquaColors.muted
+                      : Colors.white.withValues(alpha: 0.82),
+                  fontSize: compact ? 15 : 18,
+                  height: 1.45,
+                ),
               ),
-            ),
-            SizedBox(height: compact ? 15 : 32),
-            if (compact)
-              const Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _LoginTrustBadge(
-                    icon: Icons.verified_outlined,
-                    label: 'Verified trade',
-                  ),
-                  _LoginTrustBadge(
-                    icon: Icons.water_outlined,
-                    label: 'Farm records',
-                  ),
-                  _LoginTrustBadge(
-                    icon: Icons.egg_alt_outlined,
-                    label: 'PL traceability',
-                  ),
-                ],
-              )
-            else
-              const Column(
-                children: [
-                  _LoginBrandFeature(
-                    icon: Icons.egg_alt_outlined,
-                    title: 'Trace every PL purchase',
-                    detail: 'From verified hatchery to the farmers pond.',
-                  ),
-                  SizedBox(height: 18),
-                  _LoginBrandFeature(
-                    icon: Icons.insights_outlined,
-                    title: 'Understand the business',
-                    detail:
-                        'Availability, sales and farm activity in one view.',
-                  ),
-                  SizedBox(height: 18),
-                  _LoginBrandFeature(
-                    icon: Icons.verified_user_outlined,
-                    title: 'Work with confidence',
-                    detail: 'Role-based access keeps each workspace private.',
-                  ),
-                ],
-              ),
+              SizedBox(height: compact ? 15 : 32),
+              if (compact)
+                const Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _LoginTrustBadge(
+                      icon: Icons.verified_outlined,
+                      label: 'Verified trade',
+                    ),
+                    _LoginTrustBadge(
+                      icon: Icons.water_outlined,
+                      label: 'Farm records',
+                    ),
+                    _LoginTrustBadge(
+                      icon: Icons.egg_alt_outlined,
+                      label: 'PL traceability',
+                    ),
+                  ],
+                )
+              else
+                const Column(
+                  children: [
+                    _LoginBrandFeature(
+                      icon: Icons.egg_alt_outlined,
+                      title: 'Trace every PL purchase',
+                      detail: 'From verified hatchery to the farmers pond.',
+                    ),
+                    SizedBox(height: 18),
+                    _LoginBrandFeature(
+                      icon: Icons.insights_outlined,
+                      title: 'Understand the business',
+                      detail:
+                          'Availability, sales and farm activity in one view.',
+                    ),
+                    SizedBox(height: 18),
+                    _LoginBrandFeature(
+                      icon: Icons.verified_user_outlined,
+                      title: 'Work with confidence',
+                      detail: 'Role-based access keeps each workspace private.',
+                    ),
+                  ],
+                ),
+            ],
           ],
         ),
       ),
@@ -920,12 +1192,14 @@ class _LoginTrustBadge extends StatelessWidget {
       children: [
         Icon(icon, size: 15, color: AquaColors.brand),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: const TextStyle(
-            color: AquaColors.brandStrong,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: AquaColors.brandStrong,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
@@ -964,7 +1238,7 @@ class _LoginBrandFeature extends StatelessWidget {
               title,
               style: const TextStyle(
                 color: Colors.white,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 fontSize: 15,
               ),
             ),
@@ -1048,6 +1322,14 @@ class RoleSelectScreen extends StatelessWidget {
             icon: Icons.egg_alt_outlined,
             onTap: () => _choose(context, 'HATCHERY', '/hatchery/onboarding'),
           ),
+          if (AppConfig.demoMode)
+            _RoleCard(
+              title: 'Technician demo',
+              detail: 'Preview the questions and answers workspace.',
+              icon: Icons.forum_outlined,
+              onTap: () =>
+                  _choose(context, 'TECHNICIAN', '/technician/questions'),
+            ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () => context.push('/join-farm'),
@@ -1067,8 +1349,20 @@ Future<void> _choose(BuildContext context, String role, String route) async {
         'set_initial_user_type',
         params: {'p_type': role},
       );
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      final phone = prefs.getString(_demoAccountPhoneKey);
+      if (phone != null) {
+        await prefs.setString(_demoRoleKey(phone), role);
+      }
     }
-    if (context.mounted) context.push(route);
+    if (context.mounted) {
+      if (role == 'TECHNICIAN') {
+        context.go(route);
+      } else {
+        context.push(route);
+      }
+    }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1088,7 +1382,17 @@ class FarmerOnboardingScreen extends StatefulWidget {
   State<FarmerOnboardingScreen> createState() => _FarmerOnboardingScreenState();
 }
 
-class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen> {
+class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen>
+    with SessionDraftMixin<FarmerOnboardingScreen> {
+  @override
+  String get sessionDraftKey => 'farm/create';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'name': name,
+    'farm': farm,
+    'location': location,
+  };
+
   final name = TextEditingController();
   final farm = TextEditingController();
   final location = TextEditingController();
@@ -1100,7 +1404,7 @@ class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen> {
         location.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter your name, farm name and location.'),
+          content: Text('Enter the farm name, farm location and admin name.'),
         ),
       );
       return;
@@ -1127,10 +1431,15 @@ class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen> {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('aqualedger.demo.farm.v1', farm.text.trim());
         await prefs.setString(
+          'aqualedger.demo.farm-location.v1',
+          location.text.trim(),
+        );
+        await prefs.setString(
           'aqualedger.demo.farmer-name.v1',
           name.text.trim(),
         );
       }
+      clearSessionDraft();
       if (mounted) context.go('/farmer/home');
     } catch (e) {
       if (mounted) {
@@ -1144,39 +1453,66 @@ class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return _SetupScaffold(
-      title: 'Set up your farm',
-      step: 0,
-      count: 1,
-      body: _SetupFields(
-        title: 'Farm details',
-        detail:
-            'Add the basics first. You can create ponds from your dashboard next.',
-        children: [
-          TextField(
-            controller: name,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Your name'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: farm,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Farm name'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: location,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Farm location'),
-          ),
-        ],
-      ),
-      busy: busy,
-      onNext: finish,
-    );
+  void dispose() {
+    name.dispose();
+    farm.dispose();
+    location.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: pageBackButton(context),
+      title: const Text('Create Farm'),
+    ),
+    body: RecordFormFocus(
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                children: [
+                  field('Farm Name', 'farm-name', farm),
+                  field('Farm Location', 'farm-location', location),
+                  field('Admin Name', 'farm-admin-name', name, last: true),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: FilledButton(
+                key: const ValueKey('create-farm'),
+                style: CompactRecordControls.save,
+                onPressed: busy ? null : finish,
+                child: Text(busy ? 'Creating…' : 'Create Farm'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget field(
+    String label,
+    String key,
+    TextEditingController controller, {
+    bool last = false,
+  }) => CompactRecordLabel(
+    label,
+    TextField(
+      key: ValueKey(key),
+      controller: controller,
+      enabled: !busy,
+      textCapitalization: TextCapitalization.words,
+      textInputAction: last ? TextInputAction.done : TextInputAction.next,
+      style: CompactRecordControls.value,
+      decoration: CompactRecordControls.input('Enter ${label.toLowerCase()}'),
+    ),
+  );
 }
 
 class BuyerOnboardingScreen extends ConsumerStatefulWidget {
@@ -1186,7 +1522,21 @@ class BuyerOnboardingScreen extends ConsumerStatefulWidget {
       _BuyerOnboardingScreenState();
 }
 
-class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
+class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen>
+    with SessionDraftMixin<BuyerOnboardingScreen> {
+  @override
+  String get sessionDraftKey => 'buyer/application';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'company': company,
+    'contact': contact,
+    'mobile': mobile,
+    'location': location,
+    'address': address,
+    'registration': registration,
+    'notes': notes,
+  };
+
   final company = TextEditingController(),
       contact = TextEditingController(),
       mobile = TextEditingController(),
@@ -1194,7 +1544,7 @@ class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
       address = TextEditingController(),
       registration = TextEditingController(),
       notes = TextEditingController();
-  bool vannamei = true, tiger = false, busy = false;
+  bool busy = false;
 
   @override
   void dispose() {
@@ -1211,20 +1561,23 @@ class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
   Future<void> finish() async {
     setState(() => busy = true);
     try {
-      await ref
-          .read(buyerJoinRepositoryProvider)
-          .submit(
-            buyerName: company.text,
-            contactPerson: contact.text,
-            mobile: mobile.text,
-            location: location.text,
-            fullAddress: address.text,
-            registrationNumber: registration.text,
-            vannamei: vannamei,
-            tiger: tiger,
-            notes: notes.text,
-          );
+      await submitSessionDraft(
+        () => ref
+            .read(buyerJoinRepositoryProvider)
+            .submit(
+              buyerName: company.text,
+              contactPerson: contact.text,
+              mobile: mobile.text,
+              location: location.text,
+              fullAddress: address.text,
+              registrationNumber: registration.text,
+              vannamei: true,
+              tiger: false,
+              notes: notes.text,
+            ),
+      );
       ref.invalidate(myBuyerJoinRequestProvider);
+      clearSessionDraft();
       if (mounted) context.go('/buyer/application');
     } catch (e) {
       if (mounted) {
@@ -1251,24 +1604,28 @@ class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
           'Submit your details for BlueTrace admin review. You can receive private harvest invitations only after approval. Farmers will not see your contact details.',
       children: [
         TextField(
+          style: FormControlDesign.value,
           controller: company,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Company name'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: contact,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Contact person'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: mobile,
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(labelText: 'Business mobile'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: location,
           decoration: const InputDecoration(
             labelText: 'Place / town',
@@ -1277,6 +1634,7 @@ class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: address,
           maxLines: 2,
           decoration: const InputDecoration(
@@ -1285,25 +1643,20 @@ class _BuyerOnboardingScreenState extends ConsumerState<BuyerOnboardingScreen> {
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: registration,
           decoration: const InputDecoration(
             labelText: 'Registration / licence number (optional)',
           ),
         ),
-        SwitchListTile(
+        const ListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Buy Vannamei'),
-          value: vannamei,
-          onChanged: (v) => setState(() => vannamei = v),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Buy Tiger'),
-          value: tiger,
-          onChanged: (v) => setState(() => tiger = v),
+          title: Text('Species'),
+          subtitle: Text('Vannamei shrimp'),
         ),
         const SizedBox(height: 8),
         TextField(
+          style: FormControlDesign.value,
           controller: notes,
           maxLines: 3,
           maxLength: 1000,
@@ -1360,7 +1713,7 @@ class BuyerApplicationScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: color.withValues(alpha: .28)),
                   ),
                   child: Column(
@@ -1458,7 +1811,21 @@ class HatcheryOnboardingScreen extends ConsumerStatefulWidget {
 }
 
 class _HatcheryOnboardingScreenState
-    extends ConsumerState<HatcheryOnboardingScreen> {
+    extends ConsumerState<HatcheryOnboardingScreen>
+    with SessionDraftMixin<HatcheryOnboardingScreen> {
+  @override
+  String get sessionDraftKey => 'hatchery/application';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'company': company,
+    'contact': contact,
+    'mobile': mobile,
+    'location': location,
+    'address': address,
+    'registration': registration,
+    'notes': notes,
+  };
+
   final company = TextEditingController(),
       contact = TextEditingController(),
       mobile = TextEditingController(),
@@ -1466,7 +1833,7 @@ class _HatcheryOnboardingScreenState
       address = TextEditingController(),
       registration = TextEditingController(),
       notes = TextEditingController();
-  bool vannamei = true, tiger = false, busy = false;
+  bool busy = false;
 
   @override
   void dispose() {
@@ -1483,20 +1850,23 @@ class _HatcheryOnboardingScreenState
   Future<void> finish() async {
     setState(() => busy = true);
     try {
-      await ref
-          .read(hatcheryJoinRepositoryProvider)
-          .submit(
-            hatcheryName: company.text,
-            contactPerson: contact.text,
-            mobile: mobile.text,
-            location: location.text,
-            fullAddress: address.text,
-            registrationNumber: registration.text,
-            vannamei: vannamei,
-            tiger: tiger,
-            notes: notes.text,
-          );
+      await submitSessionDraft(
+        () => ref
+            .read(hatcheryJoinRepositoryProvider)
+            .submit(
+              hatcheryName: company.text,
+              contactPerson: contact.text,
+              mobile: mobile.text,
+              location: location.text,
+              fullAddress: address.text,
+              registrationNumber: registration.text,
+              vannamei: true,
+              tiger: false,
+              notes: notes.text,
+            ),
+      );
       ref.invalidate(myHatcheryJoinRequestProvider);
+      clearSessionDraft();
       if (mounted) context.go('/hatchery/application');
     } catch (e) {
       if (mounted) {
@@ -1523,24 +1893,28 @@ class _HatcheryOnboardingScreenState
           'Submit your details for BlueTrace admin review. Your hatchery will appear to farmers after approval.',
       children: [
         TextField(
+          style: FormControlDesign.value,
           controller: company,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Hatchery name'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: contact,
           textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Contact person'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: mobile,
           keyboardType: TextInputType.phone,
           decoration: const InputDecoration(labelText: 'Business mobile'),
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: location,
           decoration: const InputDecoration(
             labelText: 'Place / town',
@@ -1549,6 +1923,7 @@ class _HatcheryOnboardingScreenState
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: address,
           maxLines: 2,
           decoration: const InputDecoration(
@@ -1557,25 +1932,20 @@ class _HatcheryOnboardingScreenState
         ),
         const SizedBox(height: 12),
         TextField(
+          style: FormControlDesign.value,
           controller: registration,
           decoration: const InputDecoration(
             labelText: 'Registration / licence number (optional)',
           ),
         ),
-        SwitchListTile(
+        const ListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Vannamei available'),
-          value: vannamei,
-          onChanged: (v) => setState(() => vannamei = v),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Tiger available'),
-          value: tiger,
-          onChanged: (v) => setState(() => tiger = v),
+          title: Text('Species'),
+          subtitle: Text('Vannamei shrimp'),
         ),
         const SizedBox(height: 8),
         TextField(
+          style: FormControlDesign.value,
           controller: notes,
           maxLines: 3,
           maxLength: 1000,
@@ -1632,7 +2002,7 @@ class HatcheryApplicationScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(22),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: color.withValues(alpha: .28)),
                   ),
                   child: Column(
@@ -1825,7 +2195,16 @@ class JoinFarmScreen extends ConsumerStatefulWidget {
   ConsumerState<JoinFarmScreen> createState() => _JoinFarmScreenState();
 }
 
-class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen> {
+class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen>
+    with SessionDraftMixin<JoinFarmScreen> {
+  @override
+  String get sessionDraftKey => 'farm/join';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'name': name,
+    'code': code,
+  };
+
   final name = TextEditingController();
   final code = TextEditingController();
   bool busy = false;
@@ -1847,7 +2226,10 @@ class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen> {
     try {
       final repository = ref.read(appRepositoryProvider);
       await repository.updateProfileName(name.text);
-      await repository.claimFarmInvitation(code: code.text.trim());
+      await submitSessionDraft(
+        () => repository.claimFarmInvitation(code: code.text.trim()),
+      );
+      clearSessionDraft();
       if (mounted) context.go('/farmer/home');
     } catch (e) {
       if (mounted) {
@@ -1881,6 +2263,7 @@ class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen> {
           ),
           const SizedBox(height: 24),
           TextField(
+            style: FormControlDesign.value,
             controller: name,
             textCapitalization: TextCapitalization.words,
             autofillHints: const [AutofillHints.name],
@@ -1888,6 +2271,7 @@ class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
+            style: FormControlDesign.value,
             controller: code,
             textCapitalization: TextCapitalization.characters,
             decoration: const InputDecoration(labelText: 'Invitation code'),
@@ -1929,7 +2313,7 @@ class _RoleCard extends StatelessWidget {
     child: Card(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Row(

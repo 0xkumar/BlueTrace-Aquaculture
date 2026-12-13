@@ -1,3 +1,5 @@
+import '../../core/widgets/session_draft.dart';
+import '../../core/widgets/aqua_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,11 +8,17 @@ import 'package:uuid/uuid.dart';
 import '../../app/theme.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/seed_repository.dart';
+import '../../core/data/inventory_repository.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/role_nav.dart';
 import 'farmer_screens.dart'
-    show pondsProvider, hatcheriesProvider, seedAgreementsProvider;
+    show
+        pondsProvider,
+        hatcheriesProvider,
+        seedAgreementsProvider,
+        pondInsightsProvider;
+import '../../core/widgets/form_control_design.dart';
 
 String pl(num value) => NumberFormat.decimalPattern('en_IN').format(value);
 String money(num value) => NumberFormat.currency(
@@ -20,10 +28,16 @@ String money(num value) => NumberFormat.currency(
 ).format(value);
 
 void refreshSeed(WidgetRef ref, {String? pondId}) {
+  ref.read(storeConsumptionRevisionProvider.notifier).changed();
   ref.invalidate(seedPurchasesProvider);
   ref.invalidate(seedAgreementsProvider);
   ref.invalidate(pondsProvider);
-  if (pondId != null) ref.invalidate(seedStocksProvider(pondId));
+  if (pondId != null) {
+    ref.invalidate(seedStocksProvider(pondId));
+    ref.invalidate(pondInsightsProvider(pondId));
+  } else {
+    ref.invalidate(pondInsightsProvider);
+  }
 }
 
 class SeedPurchasesScreen extends ConsumerWidget {
@@ -58,7 +72,7 @@ class SeedPurchasesScreen extends ConsumerWidget {
               icon: Icons.egg_alt_outlined,
               title: 'One purchase. Every pond traced.',
               detail:
-                  'Choose your hatchery once. Reuse the confirmed PL details when stocking any pond in your farm.',
+                  'Choose from listed government-registered hatcheries known for quality PL. Record the purchase once and trace the PL into your ponds.',
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
@@ -151,8 +165,28 @@ class HatcheryPicker extends ConsumerStatefulWidget {
   ConsumerState<HatcheryPicker> createState() => _HatcheryPickerState();
 }
 
-class _HatcheryPickerState extends ConsumerState<HatcheryPicker> {
+class _HatcheryPickerState extends ConsumerState<HatcheryPicker>
+    with SessionDraftMixin<HatcheryPicker> {
+  @override
+  String get sessionDraftKey => 'picker/hatchery';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'draftSearch': draftSearch,
+  };
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<String>('query', () => query, (value) => query = value),
+  ];
+
+  final draftSearch = TextEditingController();
+
   String query = '';
+  @override
+  void dispose() {
+    draftSearch.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => SafeArea(
     child: SizedBox(
@@ -172,9 +206,13 @@ class _HatcheryPickerState extends ConsumerState<HatcheryPicker> {
             ),
             const SizedBox(height: 16),
             TextField(
-              decoration: const InputDecoration(
-                labelText: 'Search hatchery or location',
-                prefixIcon: Icon(Icons.search),
+              style: FormControlDesign.value,
+              controller: draftSearch,
+              decoration: FormControlDesign.search(
+                const InputDecoration(
+                  labelText: 'Search hatchery or location',
+                  prefixIcon: Icon(Icons.search),
+                ),
               ),
               onChanged: (v) => setState(() => query = v.toLowerCase().trim()),
             ),
@@ -249,7 +287,40 @@ class NewSeedPurchaseScreen extends ConsumerStatefulWidget {
       _NewSeedPurchaseScreenState();
 }
 
-class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
+class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen>
+    with SessionDraftMixin<NewSeedPurchaseScreen> {
+  @override
+  String get sessionDraftKey =>
+      'seed/purchase/new/${widget.hatcheryId ?? 'all'}';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'purchased': purchased,
+    'bonus': bonus,
+    'price': price,
+    'batch': batch,
+  };
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<FarmChoice?>('farm', () => farm, (value) => farm = value),
+    SessionDraftValue<HatcherySummary?>(
+      'hatchery',
+      () => hatchery,
+      (value) => hatchery = value,
+    ),
+    SessionDraftValue<Species>(
+      'species',
+      () => species,
+      (value) => species = value,
+    ),
+    SessionDraftValue<String>(
+      'priceUnit',
+      () => priceUnit,
+      (value) => priceUnit = value,
+    ),
+    SessionDraftValue<DateTime>('date', () => date, (value) => date = value),
+    SessionDraftValue<String>('key', () => key, (value) => key = value),
+  ];
+
   final purchased = TextEditingController(),
       bonus = TextEditingController(text: '0'),
       price = TextEditingController(),
@@ -259,7 +330,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
   Species species = Species.vannamei;
   String priceUnit = 'PER_1000_PL';
   DateTime date = DateTime.now();
-  final key = const Uuid().v4();
+  String key = const Uuid().v4();
   bool busy = false;
   String? error;
   @override
@@ -273,11 +344,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
 
   void selectHatchery(HatcherySummary h) {
     hatchery = h;
-    final available = h.availability.entries
-        .where((e) => e.value)
-        .map((e) => e.key)
-        .toList();
-    if (available.length == 1) species = available.single;
+    species = Species.vannamei;
   }
 
   Future<void> save() async {
@@ -301,20 +368,23 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
       error = null;
     });
     try {
-      final id = await ref
-          .read(seedRepositoryProvider)
-          .request(
-            farm: farm!,
-            hatchery: hatchery!,
-            species: species,
-            purchased: p,
-            bonus: b,
-            price: amount,
-            priceUnit: priceUnit,
-            date: date,
-            batch: batch.text,
-            key: key,
-          );
+      final id = await submitSessionDraft(
+        () => ref
+            .read(seedRepositoryProvider)
+            .request(
+              farm: farm!,
+              hatchery: hatchery!,
+              species: species,
+              purchased: p,
+              bonus: b,
+              price: amount,
+              priceUnit: priceUnit,
+              date: date,
+              batch: batch.text,
+              key: key,
+            ),
+      );
+      clearSessionDraft();
       refreshSeed(ref);
       if (mounted) context.pushReplacement('/farmer/seed-agreement/$id');
     } catch (e) {
@@ -364,7 +434,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
               detail: 'A purchase must belong to a farm you own.',
             ),
           if (choices.isNotEmpty)
-            DropdownButtonFormField<String>(
+            AquaDropdownFormField<String>(
               key: ValueKey('farm-${farm?.id}'),
               initialValue: farm?.id,
               decoration: const InputDecoration(labelText: 'Farm'),
@@ -406,11 +476,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          _SpeciesField(
-            value: species,
-            enabled: !busy,
-            onChanged: (v) => setState(() => species = v),
-          ),
+          _SpeciesField(value: species),
           const SizedBox(height: 12),
           _QuantityField(
             controller: purchased,
@@ -424,7 +490,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
             onChanged: () => setState(() {}),
           ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
+          AquaDropdownFormField<String>(
             initialValue: priceUnit,
             decoration: const InputDecoration(labelText: 'Price unit'),
             items: const [
@@ -438,6 +504,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
+            style: FormControlDesign.value,
             controller: price,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
@@ -454,6 +521,7 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
+            style: FormControlDesign.value,
             controller: batch,
             maxLength: 120,
             decoration: const InputDecoration(
@@ -497,18 +565,34 @@ class SeedPurchaseDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _SeedPurchaseDetailScreenState
-    extends ConsumerState<SeedPurchaseDetailScreen> {
+    extends ConsumerState<SeedPurchaseDetailScreen>
+    with SessionDraftMixin<SeedPurchaseDetailScreen> {
+  @override
+  String get sessionDraftKey => 'seed/respond/${widget.id}';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'declineReason': declineReason,
+  };
+
+  final declineReason = TextEditingController();
+  @override
+  void dispose() {
+    declineReason.dispose();
+    super.dispose();
+  }
+
   bool busy = false;
   String? error;
   Future<void> respond(bool accept) async {
     String? reason;
     if (!accept) {
-      final controller = TextEditingController();
+      final controller = declineReason;
       reason = await showDialog<String>(
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('Decline purchase'),
           content: TextField(
+            style: FormControlDesign.value,
             controller: controller,
             maxLength: 500,
             decoration: const InputDecoration(
@@ -527,11 +611,6 @@ class _SeedPurchaseDetailScreenState
           ],
         ),
       );
-      // The route transition can still be using its controller; dispose after it ends.
-      Future<void>.delayed(
-        const Duration(milliseconds: 400),
-        controller.dispose,
-      );
       if (reason == null || !mounted) return;
     }
     setState(() {
@@ -539,9 +618,13 @@ class _SeedPurchaseDetailScreenState
       error = null;
     });
     try {
-      await ref
-          .read(seedRepositoryProvider)
-          .respond(widget.id, accept, reason: reason);
+      await submitSessionDraft(
+        () => ref
+            .read(seedRepositoryProvider)
+            .respond(widget.id, accept, reason: reason),
+      );
+      clearSessionDraft();
+      if (mounted) declineReason.clear();
       refreshSeed(ref);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -802,7 +885,58 @@ class StockPondScreen extends ConsumerStatefulWidget {
   ConsumerState<StockPondScreen> createState() => _StockPondScreenState();
 }
 
-class _StockPondScreenState extends ConsumerState<StockPondScreen> {
+class _StockPondScreenState extends ConsumerState<StockPondScreen>
+    with SessionDraftMixin<StockPondScreen> {
+  @override
+  String get sessionDraftKey =>
+      'seed/stock/${widget.pondId}/${widget.purchaseId}/${widget.stockId}';
+  @override
+  Map<String, TextEditingController> get sessionDraftControllers => {
+    'quantity': quantity,
+    'bonus': bonus,
+    'supplier': supplier,
+  };
+  @override
+  List<SessionDraftValue> get sessionDraftBindings => [
+    SessionDraftValue<String?>(
+      'pondId',
+      () => pondId,
+      (value) => pondId = value,
+    ),
+    SessionDraftValue<String?>(
+      'purchaseId',
+      () => purchaseId,
+      (value) => purchaseId = value,
+    ),
+    SessionDraftValue<String?>(
+      'autoFilledPurchaseId',
+      () => autoFilledPurchaseId,
+      (value) => autoFilledPurchaseId = value,
+    ),
+    SessionDraftValue<String?>(
+      'configuredCorrectionId',
+      () => configuredCorrectionId,
+      (value) => configuredCorrectionId = value,
+    ),
+    SessionDraftValue<String?>(
+      'sourceDefaultPondId',
+      () => sourceDefaultPondId,
+      (value) => sourceDefaultPondId = value,
+    ),
+    SessionDraftValue<bool>(
+      'external',
+      () => external,
+      (value) => external = value,
+    ),
+    SessionDraftValue<Species>(
+      'species',
+      () => species,
+      (value) => species = value,
+    ),
+    SessionDraftValue<DateTime>('date', () => date, (value) => date = value),
+    SessionDraftValue<String>('key', () => key, (value) => key = value),
+  ];
+
   String? pondId, purchaseId;
   String? autoFilledPurchaseId, configuredCorrectionId, sourceDefaultPondId;
   bool external = false, busy = false;
@@ -812,7 +946,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
       bonus = TextEditingController(text: '0'),
       supplier = TextEditingController();
   String? error;
-  final key = const Uuid().v4();
+  String key = const Uuid().v4();
 
   @override
   void initState() {
@@ -919,20 +1053,23 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
         busy = true;
         error = null;
       });
-      await ref
-          .read(seedRepositoryProvider)
-          .stock(
-            pond: pond,
-            purchase: external ? null : sourcePurchase,
-            supplier: supplier.text,
-            // Keep the external form safe even if its source has just changed.
-            species: sourcePurchase?.species ?? species,
-            purchased: split.purchased,
-            bonus: split.bonus,
-            date: date,
-            key: key,
-            correction: correction,
-          );
+      await submitSessionDraft(
+        () => ref
+            .read(seedRepositoryProvider)
+            .stock(
+              pond: pond,
+              purchase: external ? null : sourcePurchase,
+              supplier: supplier.text,
+              // Keep the external form safe even if its source has just changed.
+              species: sourcePurchase?.species ?? species,
+              purchased: split.purchased,
+              bonus: split.bonus,
+              date: date,
+              key: key,
+              correction: correction,
+            ),
+      );
+      clearSessionDraft();
       refreshSeed(ref, pondId: pond.id);
       if (mounted) context.pushReplacement('/farmer/pond/${pond.id}/seed');
     } catch (e) {
@@ -973,6 +1110,8 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
         .where(
           (purchase) =>
               purchase.status == 'CONFIRMED' &&
+              (SpeciesPolicy.enabled.contains(purchase.species) ||
+                  (editing && purchase.id == correction?.purchaseId)) &&
               !purchase.needsReconciliation &&
               (purchase.remaining > 0 ||
                   (editing && purchase.id == correction?.purchaseId)) &&
@@ -1059,7 +1198,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
             )
           else ...[
             if (options.isNotEmpty)
-              DropdownButtonFormField<String>(
+              AquaDropdownFormField<String>(
                 key: ValueKey('pond-$pondId'),
                 initialValue: pond?.id,
                 isExpanded: true,
@@ -1080,9 +1219,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
                         sourceDefaultPondId = null;
                         external = false;
                         quantity.clear();
-                        species = options
-                            .firstWhere((item) => item.id == id)
-                            .species;
+                        species = Species.vannamei;
                       }),
               ),
             const SizedBox(height: 16),
@@ -1130,7 +1267,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
                   ),
                 ),
               if (available.isNotEmpty)
-                DropdownButtonFormField<String>(
+                AquaDropdownFormField<String>(
                   key: ValueKey('purchase-$purchaseId'),
                   initialValue: purchase?.id,
                   isExpanded: true,
@@ -1188,6 +1325,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
                 )
               else ...[
                 TextField(
+                  style: FormControlDesign.value,
                   controller: supplier,
                   maxLength: 120,
                   decoration: const InputDecoration(
@@ -1195,10 +1333,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen> {
                     hintText: 'Example: Local PL supplier',
                   ),
                 ),
-                _SpeciesField(
-                  value: species,
-                  onChanged: (value) => setState(() => species = value),
-                ),
+                _SpeciesField(value: species),
               ],
               const SizedBox(height: 12),
               _QuantityField(
@@ -1307,7 +1442,7 @@ class _SeedIntro extends StatelessWidget {
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
       color: AquaColors.brandSoft,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(16),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1378,6 +1513,7 @@ class _QuantityField extends StatelessWidget {
   final VoidCallback onChanged;
   @override
   Widget build(BuildContext context) => TextField(
+    style: FormControlDesign.value,
     controller: controller,
     keyboardType: TextInputType.number,
     decoration: InputDecoration(labelText: label, suffixText: 'PL'),
@@ -1386,24 +1522,15 @@ class _QuantityField extends StatelessWidget {
 }
 
 class _SpeciesField extends StatelessWidget {
-  const _SpeciesField({
-    required this.value,
-    required this.onChanged,
-    this.enabled = true,
-  });
+  const _SpeciesField({required this.value});
   final Species value;
-  final ValueChanged<Species> onChanged;
-  final bool enabled;
   @override
-  Widget build(BuildContext context) => DropdownButtonFormField<Species>(
+  Widget build(BuildContext context) => TextFormField(
+    style: FormControlDesign.value,
     key: ValueKey(value),
-    initialValue: value,
+    initialValue: value == Species.vannamei ? 'Vannamei' : 'Tiger (historical)',
     decoration: const InputDecoration(labelText: 'Species'),
-    items: const [
-      DropdownMenuItem(value: Species.vannamei, child: Text('Vannamei')),
-      DropdownMenuItem(value: Species.tiger, child: Text('Tiger')),
-    ],
-    onChanged: enabled ? (v) => onChanged(v!) : null,
+    readOnly: true,
   );
 }
 
@@ -1417,22 +1544,29 @@ class _DateField extends StatelessWidget {
   final DateTime date;
   final ValueChanged<DateTime> onChanged;
   @override
-  Widget build(BuildContext context) => ListTile(
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: AquaColors.line),
-    ),
-    title: Text(label),
-    subtitle: Text(DateFormat.yMMMd().format(date)),
-    trailing: const Icon(Icons.calendar_today_outlined),
-    onTap: () async {
-      final result = await showDatePicker(
-        context: context,
-        initialDate: date,
-        firstDate: DateTime(2015),
-        lastDate: DateTime.now(),
-      );
-      if (result != null) onChanged(result);
-    },
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(label, style: FormControlDesign.value),
+      const SizedBox(height: 6),
+      OutlinedButton(
+        style: FormControlDesign.date,
+        child: Row(
+          children: [
+            Expanded(child: Text(DateFormat.yMMMd().format(date))),
+            const Icon(Icons.calendar_today_outlined, size: 18),
+          ],
+        ),
+        onPressed: () async {
+          final result = await showDatePicker(
+            context: context,
+            initialDate: date,
+            firstDate: DateTime(2015),
+            lastDate: DateTime.now(),
+          );
+          if (result != null) onChanged(result);
+        },
+      ),
+    ],
   );
 }

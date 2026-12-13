@@ -11,6 +11,35 @@ class PondBoundary {
   }
 
   final List<LatLng> points;
+
+  /// Location outlines are independent of the farmer's entered pond size.
+  static PondBoundary? locationFromRow(Map<String, dynamic> row) {
+    final json = row['map_boundary_geojson'] ?? row['boundary_geojson'];
+    return json == null
+        ? null
+        : PondBoundary.fromGeoJson(Map<String, dynamic>.from(json as Map));
+  }
+
+  bool sameOutline(PondBoundary? other) {
+    if (other == null || points.length != other.points.length) return false;
+    bool near(LatLng a, LatLng b) =>
+        (a.latitude - b.latitude).abs() < 1e-10 &&
+        (a.longitude - b.longitude).abs() < 1e-10;
+    for (var start = 0; start < points.length; start++) {
+      for (final direction in [1, -1]) {
+        if (List.generate(points.length, (i) => i).every(
+          (i) => near(
+            points[i],
+            other.points[(start + direction * i) % points.length],
+          ),
+        )) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   static const squareMetersPerAcre = 4046.8564224;
   static const maxPoints = 500;
   static const maxAreaSquareMeters = 100000000.0;

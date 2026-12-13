@@ -5,8 +5,16 @@ import 'package:go_router/go_router.dart';
 
 /// A destination for directly opened pages, or tabs selected with go().
 String? parentDestination(String path) {
+  if (path == '/technician/questions') return null;
+  if (path.startsWith('/technician/questions/')) return '/technician/questions';
+  if (path.startsWith('/farmer/ask-expert/')) return '/farmer/ask-expert';
+  if (path.startsWith('/farmer/events-safety/')) return '/farmer/events-safety';
   if (path.startsWith('/farmer/calculator/')) return '/farmer/calculator';
-  if (path == '/login' || path.endsWith('/home')) return null;
+  if (path.startsWith('/farmer/blocks/')) return '/farmer/ponds';
+  if (path == '/farmer/edit-blocks') return '/farmer/ponds';
+  if (path == '/startup' || path == '/login' || path.endsWith('/home')) {
+    return null;
+  }
   if (path == '/role') return '/login';
   if (path == '/join-farm' ||
       path.endsWith('/onboarding') ||
@@ -14,7 +22,7 @@ String? parentDestination(String path) {
     return '/role';
   }
   final pond = RegExp(
-    r'^/farmer/pond/([^/]+)/(records|insights|seed|history)$',
+    r'^/farmer/pond/([^/]+)/(records|insights|seed|history|cycles|nursery-shifting|economics)$',
   ).firstMatch(path);
   if (pond != null) return '/farmer/pond/${pond.group(1)}';
   if (path.startsWith('/farmer/seed-agreement/') ||
@@ -38,20 +46,34 @@ class PageNavigation extends StatefulWidget {
 
 class _PageNavigationState extends State<PageNavigation> {
   bool _confirming = false;
+  bool _requestingPop = false;
+  double _keyboardSwipeDistance = 0;
+
+  bool get _keyboardVisible =>
+      MediaQuery.viewInsetsOf(context).bottom > 0 ||
+      View.of(context).viewInsets.bottom > 0;
 
   Future<void> _back() async {
+    // A back gesture can reach Flutter before Android has hidden the IME.
+    // Check here as well as in canPop so toolbar Back follows the same rule.
+    if (_keyboardVisible) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+      return;
+    }
+    if (_requestingPop) return;
     if (Navigator.of(context).canPop()) {
-      await Navigator.of(context).maybePop();
+      _requestingPop = true;
+      try {
+        await Navigator.of(context).maybePop();
+      } finally {
+        _requestingPop = false;
+      }
       return;
     }
     final parent = parentDestination(widget.path);
     if (parent != null) {
-      final species = GoRouterState.of(context).uri.queryParameters['species'];
-      context.go(
-        parent == '/farmer/calculator' && species != null
-            ? '$parent?species=$species'
-            : parent,
-      );
+      context.go(parent);
       return;
     }
     if (_confirming ||
@@ -85,18 +107,59 @@ class _PageNavigationState extends State<PageNavigation> {
   Widget build(BuildContext context) {
     final hasHistory = Navigator.of(context).canPop();
     final hasParent = parentDestination(widget.path) != null;
+    final keyboardVisible = _keyboardVisible;
+    final content = _NavigationScope(
+      showBack: hasHistory || hasParent,
+      onBack: _back,
+      child: widget.child,
+    );
+    final showKeyboardSwipe =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        keyboardVisible &&
+        (hasHistory || hasParent);
+    final sign = Directionality.of(context) == TextDirection.ltr ? 1.0 : -1.0;
     return PopScope<Object?>(
       canPop:
-          hasHistory ||
-          (!hasParent &&
-              (kIsWeb || defaultTargetPlatform != TargetPlatform.android)),
+          !keyboardVisible &&
+          (hasHistory ||
+              (!hasParent &&
+                  (kIsWeb || defaultTargetPlatform != TargetPlatform.android))),
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _back();
+        // A child may block Back to confirm unsaved changes. Let it handle
+        // that attempt once instead of sending another pop to the same route.
+        if (!didPop && (keyboardVisible || !hasHistory)) _back();
       },
-      child: _NavigationScope(
-        showBack: hasHistory || hasParent,
-        onBack: _back,
-        child: widget.child,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          content,
+          // Cupertino's route swipe is disabled by canPop=false. Keep its
+          // leading edge available to dismiss the keyboard, without claiming
+          // horizontal gestures over the form or its swipeable tabs.
+          if (showKeyboardSwipe)
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 24,
+              child: GestureDetector(
+                key: const ValueKey('keyboard-dismiss-back-edge'),
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragStart: (_) => _keyboardSwipeDistance = 0,
+                onHorizontalDragUpdate: (details) {
+                  _keyboardSwipeDistance += details.delta.dx * sign;
+                },
+                onHorizontalDragEnd: (details) {
+                  if (_keyboardSwipeDistance >= 48 ||
+                      (_keyboardSwipeDistance > 0 &&
+                          details.velocity.pixelsPerSecond.dx * sign >= 300)) {
+                    _back();
+                  }
+                },
+              ),
+            ),
+        ],
       ),
     );
   }

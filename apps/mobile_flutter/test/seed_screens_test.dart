@@ -19,10 +19,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Pond name'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pond-name')), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Purchased PL'), findsNothing);
     expect(find.widgetWithText(TextField, 'Bonus PL'), findsNothing);
-    expect(find.text('Mark Pond on Map'), findsOneWidget);
+    expect(find.text('Mark Pond on Map'), findsNothing);
+    expect(find.byKey(const ValueKey('pond-area')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pond-depth')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets(

@@ -25,6 +25,12 @@ abstract final class PondMapConfig {
     defaultValue:
         'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates',
   );
+  static String get suggestUrl {
+    const configured = String.fromEnvironment('MAP_SUGGEST_URL');
+    return configured.isNotEmpty
+        ? configured
+        : Uri.parse(searchUrl).resolve('suggest').toString();
+  }
 }
 
 class MapSearchResult {
@@ -33,12 +39,19 @@ class MapSearchResult {
   final LatLng location;
 }
 
+class MapPlaceSuggestion {
+  const MapPlaceSuggestion(this.label, {this.magicKey, this.location});
+  final String label;
+  final String? magicKey;
+  final LatLng? location;
+}
+
 /// Search results only position the camera; they are never saved as pond data.
 class PondLocationSearch {
   PondLocationSearch({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
 
-  Future<List<MapSearchResult>> search(String query) async {
+  LatLng? _coordinates(String query) {
     final trimmed = query.trim();
     final coordinates = trimmed.split(',');
     if (coordinates.length == 2) {
@@ -53,14 +66,132 @@ class PondLocationSearch {
             'Enter latitude from −85 to 85 and longitude from −180 to 180.',
           );
         }
-        return [MapSearchResult('Coordinates: $lat, $lng', LatLng(lat, lng))];
+        return LatLng(lat, lng);
       }
+    }
+    return null;
+  }
+
+  Future<List<MapPlaceSuggestion>> suggest(String query, {LatLng? near}) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 3) return [];
+    final coordinates = _coordinates(trimmed);
+    if (coordinates != null) {
+      return [
+        MapPlaceSuggestion(
+          'Coordinates: ${coordinates.latitude}, ${coordinates.longitude}',
+          location: coordinates,
+        ),
+      ];
+    }
+    final endpoint = Uri.parse(PondMapConfig.suggestUrl);
+    final response = await _client
+        .get(
+          endpoint.replace(
+            queryParameters: {
+              ...endpoint.queryParameters,
+              'f': 'json',
+              'text': trimmed,
+              'maxSuggestions': '5',
+              if (near != null &&
+                  near.latitude.isFinite &&
+                  near.longitude.isFinite &&
+                  near.latitude.abs() <= 85 &&
+                  near.longitude.abs() <= 180)
+                'location': '${near.longitude},${near.latitude}',
+            },
+          ),
+        )
+        .timeout(const Duration(seconds: 12));
+    final data = _response(response);
+    final suggestions = data['suggestions'];
+    if (suggestions is! List) {
+      throw const FormatException(
+        'Place suggestions are unavailable. Try Search or move the map manually.',
+      );
+    }
+    final seen = <String>{};
+    return [
+      for (final item in suggestions)
+        if (item is Map &&
+            item['isCollection'] != true &&
+            item['text'] is String &&
+            (item['text'] as String).trim().isNotEmpty &&
+            item['magicKey'] is String &&
+            (item['magicKey'] as String).isNotEmpty &&
+            seen.add(item['text'] as String))
+          MapPlaceSuggestion(
+            item['text'] as String,
+            magicKey: item['magicKey'] as String,
+          ),
+    ].take(5).toList();
+  }
+
+  Future<MapSearchResult> resolve(MapPlaceSuggestion suggestion) async {
+    if (suggestion.location != null) {
+      return MapSearchResult(suggestion.label, suggestion.location!);
+    }
+    if (suggestion.label.trim().isEmpty ||
+        suggestion.magicKey?.isNotEmpty != true) {
+      throw const FormatException('Choose a valid place suggestion.');
+    }
+    final results = await _candidates(
+      suggestion.label,
+      magicKey: suggestion.magicKey,
+    );
+    if (results.isEmpty) {
+      throw const FormatException(
+        'That place could not be located. Try another suggestion or Search.',
+      );
+    }
+    return results.first;
+  }
+
+  Future<List<MapSearchResult>> search(String query) async {
+    final trimmed = query.trim();
+    final coordinates = _coordinates(trimmed);
+    if (coordinates != null) {
+      return [
+        MapSearchResult(
+          'Coordinates: ${coordinates.latitude}, ${coordinates.longitude}',
+          coordinates,
+        ),
+      ];
     }
     if (trimmed.length < 3) {
       throw const FormatException(
         'Enter at least 3 letters, or latitude, longitude.',
       );
     }
+    return _candidates(trimmed);
+  }
+
+  Map<String, dynamic> _response(http.Response response) {
+    if (response.statusCode != 200) {
+      throw const FormatException(
+        'Search is unavailable. Try again or move the map manually.',
+      );
+    }
+    final Object? data;
+    try {
+      data = jsonDecode(response.body);
+    } on FormatException {
+      throw const FormatException(
+        'Search is unavailable. Try again or move the map manually.',
+      );
+    }
+    if (data is! Map<String, dynamic> || data['error'] != null) {
+      throw const FormatException(
+        'Search is unavailable. Try coordinates or move the map manually.',
+      );
+    }
+    return data;
+  }
+
+  Future<List<MapSearchResult>> _candidates(
+    String text, {
+    String? magicKey,
+  }) async {
     final endpoint = Uri.parse(PondMapConfig.searchUrl);
     final response = await _client
         .get(
@@ -68,7 +199,8 @@ class PondLocationSearch {
             queryParameters: {
               ...endpoint.queryParameters,
               'f': 'json',
-              'SingleLine': trimmed,
+              'SingleLine': text,
+              'magicKey': ?magicKey,
               'outSR': '4326',
               'maxLocations': '5',
               'forStorage': 'false',
@@ -76,17 +208,7 @@ class PondLocationSearch {
           ),
         )
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) {
-      throw const FormatException(
-        'Search is unavailable. Try again or move the map manually.',
-      );
-    }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (data['error'] != null) {
-      throw const FormatException(
-        'Search is unavailable. Try coordinates or move the map manually.',
-      );
-    }
+    final data = _response(response);
     return (data['candidates'] as List? ?? [])
         .map((item) {
           final location = item['location'] as Map<String, dynamic>;

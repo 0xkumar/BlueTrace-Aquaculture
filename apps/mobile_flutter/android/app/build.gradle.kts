@@ -4,6 +4,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val previewApk = System.getenv("AQUALEDGER_PREVIEW_APK") == "1"
+
 android {
     namespace = "com.aqualedger.aqualedger_mobile"
     compileSdk = flutter.compileSdkVersion
@@ -23,10 +25,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = if (previewApk) "BlueTrace Preview" else "BlueTrace"
     }
 
     buildTypes {
         release {
+            if (previewApk) {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

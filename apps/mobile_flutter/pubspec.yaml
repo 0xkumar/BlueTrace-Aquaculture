@@ -1,7 +1,7 @@
 name: aqualedger_mobile
 description: BlueTrace mobile app for shrimp farm operations, buyers and hatcheries.
 publish_to: none
-version: 1.5.18+27
+version: 1.8.13+322
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
@@ -11,25 +11,53 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  flutter_riverpod: ^3.4.3
-  go_router: ^18.0.1
-  supabase_flutter: ^2.17.2
-  shared_preferences: ^2.5.5
-  intl: ^0.20.2
-  uuid: ^4.5.1
-  url_launcher: ^6.3.2
-  flutter_map: ^8.3.2
-  latlong2: ^0.9.1
-  geolocator: ^14.0.3
-  http: ^1.6.0
+  flutter_riverpod: 3.4.3
+  go_router: 18.0.1
+  supabase_flutter: 2.17.2
+  shared_preferences: 2.5.5
+  intl: 0.20.2
+  uuid: 4.6.0
+  url_launcher: 6.3.2
+  latlong2: 0.9.1
+  flutter_map: 8.3.2
+  geolocator: 14.0.3
+  http: 1.6.0
+  image_picker: 1.2.3
+  pdf: ^3.13.1
+  printing: ^5.15.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+  flutter_lints: 6.0.0
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Discussion Sans
+      fonts:
+        - asset: assets/fonts/NotoSans-Regular.ttf
+        - asset: assets/fonts/NotoSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSans-Bold.ttf
+          weight: 700
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Variable.ttf
+    - family: Noto Sans Telugu
+      fonts:
+        - asset: assets/fonts/NotoSansTelugu-Bold.ttf
+          weight: 700
   assets:
-    - assets/images/harvest-price-banner.png
-    - assets/images/seed-guarantee-banner.png
+    - assets/fonts/Manrope-LICENSE.txt
+    - assets/fonts/NotoSans-Regular.ttf
+    - assets/fonts/NotoSans-Bold.ttf
+    - assets/fonts/NOTO-LICENSE.txt
+    - assets/images/harvest-price-banner.webp
+    - assets/images/harvest-support-hero.webp
+    - assets/images/seed-guarantee-banner.webp
+    - assets/images/pond-detail-hero.webp
+    - assets/images/pond-feed-pellets.png
+    - assets/images/moon-albedo-nasa.jpg
+    - assets/licenses/astronomia-LICENSE.txt
+    - assets/licenses/lunar-sources.txt

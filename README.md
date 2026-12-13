@@ -4,7 +4,7 @@ AquaLedger is a multi-role shrimp farm management platform for Farmers/Owners, M
 
 This repository implements the September 2026 product blueprint as a production-shaped codebase:
 
-- `apps/mobile_flutter` — Android-first/iOS-capable Flutter 3.47 app for Farmer, Manager, Buyer and Hatchery roles.
+- `apps/mobile_flutter` — Android-first/iOS-capable Flutter app for Farmer, Manager, Buyer and Hatchery roles.
 - `apps/admin_nextjs` — Next.js 16.3 web Admin Console.
 - `supabase` — PostgreSQL schema, Row Level Security, RPCs, seed data, Edge Functions and database tests.
 - `packages/domain_rules` — deterministic, testable calculation helpers and cross-platform fixtures.
@@ -25,11 +25,11 @@ No repository can truthfully manufacture those approvals or credentials. `docs/P
 
 ### Mobile
 
-Requires Flutter 3.47.x / Dart compatible with Flutter 3.47.
+CI uses Flutter 3.44.3 and its bundled Dart SDK, matching the SDK used to validate the current lockfile. Use the same Flutter version for release validation.
 
 ```bash
 cd apps/mobile_flutter
-flutter pub get
+flutter pub get --enforce-lockfile
 flutter test
 flutter run \\
   --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \\
@@ -42,6 +42,7 @@ Without Supabase environment variables, the app runs in safe **demo mode** so th
 
 ```bash
 cd apps/admin_nextjs
+nvm use
 cp .env.example .env.local
 npm ci
 npm run lint
@@ -52,6 +53,8 @@ npm run dev
 
 ### Supabase
 
+Use Supabase CLI 2.117.0, matching CI.
+
 ```bash
 supabase start
 supabase db reset
@@ -60,6 +63,32 @@ supabase functions serve
 ```
 
 Link and deploy only after reviewing `docs/SECURITY.md` and `docs/PRODUCTION_READINESS.md`.
+
+## Dependency maintenance
+
+Direct package versions are pinned to the existing lockfile resolutions. Commit
+`apps/mobile_flutter/pubspec.lock` and `apps/admin_nextjs/package-lock.json` with
+every dependency change. CI uses locked installs: [npm ci](https://docs.npmjs.com/cli/commands/npm-ci/)
+and [flutter pub get --enforce-lockfile](https://dart.dev/tools/pub/cmd/pub-get#--enforce-lockfile)
+fail when the manifest and lockfile disagree instead of silently resolving new versions.
+Node is selected from `apps/admin_nextjs/.nvmrc`; Flutter and Supabase CLI versions
+are fixed in `.github/workflows/ci.yml`. Edge Functions pin the Supabase SDK to
+the same version as the admin app; their indirect dependencies are not locked yet.
+
+Review dependency updates regularly and prioritize security fixes. Change one
+package family at a time on a branch, update its exact version and lockfile
+together, then review the lockfile diff. For Flutter, run `flutter pub get`
+without `--enforce-lockfile` only while intentionally updating dependencies.
+For the admin app, use `npm install --save-exact package-name@version` (add `-D`
+for development tools). Keep React and React DOM aligned, and update the Edge
+Functions SDK pin when updating the admin Supabase SDK.
+
+Before merging an update, run the CI checks: repository tests and validation,
+Flutter analysis and tests, admin lint/tests/production build, and Supabase
+database tests. For Flutter or native-plugin updates, also build Android/iOS on
+the appropriate platforms and smoke-test login, saved data, image picking, and
+external links on a device. Do not delete lockfiles or use `--force` or
+`--legacy-peer-deps` to bypass a dependency conflict; investigate it first.
 
 ## Architecture guarantees
 
@@ -75,3 +104,7 @@ Link and deploy only after reviewing `docs/SECURITY.md` and `docs/PRODUCTION_REA
 - Estimated and recorded/actual values are explicitly distinguished.
 
 See `docs/ARCHITECTURE.md` for details.
+
+Running cycle/pond editing and shared farming records are documented in
+[`docs/CYCLE_EDITING_AND_SHARING.md`](docs/CYCLE_EDITING_AND_SHARING.md), including
+database update order and access boundaries.

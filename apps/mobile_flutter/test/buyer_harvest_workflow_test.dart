@@ -4,7 +4,7 @@ import 'package:aqualedger_mobile/core/data/harvest_desk_repository.dart';
 import 'package:aqualedger_mobile/core/domain/mobile_number.dart';
 import 'package:aqualedger_mobile/features/auth/auth_screens.dart';
 import 'package:aqualedger_mobile/features/buyer/harvest_opportunities_screen.dart';
-import 'package:aqualedger_mobile/features/farmer/farmer_screens.dart';
+import 'package:aqualedger_mobile/features/farmer/harvest_contact.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,28 +102,62 @@ void main() {
     expect(find.textContaining('Enter a valid mobile number'), findsOneWidget);
     expect(await BuyerJoinRepository(demo: true).current(), isNull);
   });
-  testWidgets('farmers see BlueTrace contact, never buyer price boards', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: AquaTheme.light,
-          home: const FarmerMarketScreen(),
+  for (final size in [const Size(360, 640), const Size(390, 844)]) {
+    testWidgets('harvest support stays usable at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AquaTheme.light,
+            home: const HarvestContactScreen(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Call BlueTrace'), findsOneWidget);
-    expect(find.text('+91 9912744675'), findsOneWidget);
-    expect(find.text('Request deal'), findsNothing);
-    expect(find.text('Price/kg'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('We buy your shrimp.'), findsOneWidget);
+      expect(
+        find.text('Best Price & Farmer Satisfaction is our Priority'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Connecting Shrimp farmers with Genuine Buyers.'),
+        findsNothing,
+      );
+      for (final benefit in [
+        'Farmer First Approach',
+        'Best Market Price',
+        'Fair & Transparent Grading',
+        'Spot Payment',
+      ]) {
+        expect(find.text(benefit), findsOneWidget);
+      }
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Image &&
+              widget.image is AssetImage &&
+              (widget.image as AssetImage).assetName ==
+                  'assets/images/harvest-support-hero.webp',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Call Buyer').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(find.text('Market Prices'));
+      await tester.pumpAndSettle();
+      expect(find.text('Market Prices').hitTestable(), findsOneWidget);
+      expect(find.text('Call Buyer').hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Call Buyer')).dy,
+        greaterThan(tester.getTopLeft(find.text('Market Prices')).dy),
+      );
+      expect(find.text('Request deal'), findsNothing);
+      expect(find.text('Price/kg'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets(
     'approved buyer sees private chat and anonymous completion on small phone',
     (tester) async {

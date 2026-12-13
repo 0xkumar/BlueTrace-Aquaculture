@@ -25,6 +25,22 @@ class FeedingRate {
   bool get interpolated => lower != upper;
 }
 
+class DisinfectantProductCalculation {
+  const DisinfectantProductCalculation({
+    required this.waterLitres,
+    required this.activeChlorineKg,
+    required this.productKg,
+    required this.bagsRequired,
+    required this.fullBagsToPurchase,
+  });
+
+  final double waterLitres;
+  final double activeChlorineKg;
+  final double productKg;
+  final double bagsRequired;
+  final int fullBagsToPurchase;
+}
+
 abstract final class FeedingChart {
   static const version = 'owner-charts-2026-09-20';
   static final tiger = _rows(Species.tiger);
@@ -136,6 +152,9 @@ abstract final class FeedingChart {
 
 abstract final class ChartCalculations {
   static const squareMetersPerAcre = 4046.8564224;
+  static const metersPerFoot = 0.3048;
+  static const litersPerCubicMeter = 1000.0;
+  static const litresPerAcreFoot = 1233481.84;
   static double _positive(double value, String label) {
     if (!value.isFinite || value <= 0) {
       throw FormatException('$label must be greater than zero.');
@@ -165,6 +184,56 @@ abstract final class ChartCalculations {
       _positive(survivors, 'Surviving shrimp') /
       _positive(stocked, 'Total PL stocked') *
       100;
+
+  static double pondWaterVolumeLiters(double acres, double depthFeet) =>
+      _positive(acres, 'Pond area') *
+      squareMetersPerAcre *
+      _positive(depthFeet, 'Water level') *
+      metersPerFoot *
+      litersPerCubicMeter;
+
+  /// Calculates product quantity from a dosage in parts per million.
+  ///
+  /// The numeric result is kilograms for a solid dosage (mg/L) or litres for
+  /// a liquid dosage (litres per million litres), matching the product unit
+  /// selected by the user.
+  static double productAmount(
+    double acres,
+    double depthFeet,
+    double dosagePpm,
+  ) =>
+      pondWaterVolumeLiters(acres, depthFeet) *
+      _positive(dosagePpm, 'Dosage') /
+      1000000;
+
+  static DisinfectantProductCalculation disinfectantProductAmount({
+    required double areaAcres,
+    required double depthFeet,
+    required double chlorinePercentage,
+    required double targetPpm,
+    double bagSizeKg = 25,
+  }) {
+    final area = _positive(areaAcres, 'Pond area');
+    final depth = _positive(depthFeet, 'Water level');
+    final chlorine = _positive(chlorinePercentage, 'Chlorine percentage');
+    final target = _positive(targetPpm, 'Target dosage');
+    final bagSize = _positive(bagSizeKg, 'Bag size');
+    if (chlorine > 100) {
+      throw const FormatException('Chlorine percentage must be 100 or less.');
+    }
+
+    final waterLitres = area * depth * litresPerAcreFoot;
+    final activeChlorineKg = waterLitres * target / 1000000;
+    final productKg = activeChlorineKg / (chlorine / 100);
+    final bagsRequired = productKg / bagSize;
+    return DisinfectantProductCalculation(
+      waterLitres: waterLitres,
+      activeChlorineKg: activeChlorineKg,
+      productKg: productKg,
+      bagsRequired: bagsRequired,
+      fullBagsToPurchase: bagsRequired.ceil(),
+    );
+  }
 
   static double density(
     Species species,

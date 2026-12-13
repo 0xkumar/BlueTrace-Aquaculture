@@ -59,8 +59,6 @@ void main() {
       expect(find.textContaining('Location denied'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Draw boundary'));
-      await tester.pump();
       final topLeft = tester.getTopLeft(find.byType(FlutterMap));
       // Tap inside the map, away from the map control overlays.
       for (final offset in const [

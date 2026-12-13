@@ -1,3 +1,4 @@
+import 'session_provider.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -176,7 +177,10 @@ HatcherySalesSummary summarizeHatcherySales(
   return (purchased: total - allocatedBonus, bonus: allocatedBonus);
 }
 
-final seedRepositoryProvider = Provider((ref) => SeedRepository());
+final seedRepositoryProvider = Provider((ref) {
+  ref.watch(authUserIdProvider);
+  return SeedRepository();
+});
 final seedFarmsProvider = FutureProvider(
   (ref) => ref.watch(seedRepositoryProvider).farms(),
 );
@@ -216,7 +220,10 @@ class SeedRepository {
     if (demo) {
       final prefs = await SharedPreferences.getInstance();
       return [
-        FarmChoice('demo-farm', prefs.getString(farmKey) ?? 'My demo farm'),
+        FarmChoice(
+          prefs.getString('aqualedger.demo.active-farm-id.v1') ?? 'demo-farm',
+          prefs.getString(farmKey) ?? 'My demo farm',
+        ),
       ];
     }
     final rows = await db
@@ -278,6 +285,7 @@ class SeedRepository {
     required String batch,
     required String key,
   }) async {
+    SpeciesPolicy.requireEnabled(species);
     if (purchased <= 0 ||
         bonus < 0 ||
         purchased > 1000000000 ||
@@ -373,6 +381,7 @@ class SeedRepository {
     required String key,
     SeedStock? correction,
   }) async {
+    if (correction == null) SpeciesPolicy.requireEnabled(species);
     if (purchased < 0 ||
         bonus < 0 ||
         purchased + bonus <= 0 ||
