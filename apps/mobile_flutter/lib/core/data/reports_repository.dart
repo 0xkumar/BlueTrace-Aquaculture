@@ -1,3 +1,5 @@
+import 'farm_workspace.dart';
+import 'seed_repository.dart';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,10 +16,14 @@ import 'pond_organization_repository.dart';
 import 'pond_overview_repository.dart';
 import 'quick_input_repository.dart';
 import 'session_provider.dart';
+import 'farm_local_data.dart';
 
 final reportsRepositoryProvider = Provider((ref) {
   final account = ref.watch(authUserIdProvider);
-  return ReportsRepository(accountId: account);
+  return ReportsRepository(
+    accountId: account,
+    farmScope: ref.watch(activeFarmProvider.future),
+  );
 });
 final reportsWorkspaceProvider = FutureProvider.autoDispose((ref) async {
   final catalog = await ref.watch(reportsRepositoryProvider).catalog();
@@ -40,11 +46,12 @@ class ReportsWorkspace {
 }
 
 class ReportsRepository {
-  ReportsRepository({bool? demo, this.client, this.accountId})
+  ReportsRepository({bool? demo, this.client, this.accountId, this.farmScope})
     : demo = demo ?? AppConfig.demoMode;
   final bool demo;
   final SupabaseClient? client;
   final String? accountId;
+  final Future<FarmChoice?>? farmScope;
   SupabaseClient get db => client ?? Supabase.instance.client;
   Future<T> _live<T>(Future<T> Function() operation) async {
     try {
@@ -73,18 +80,31 @@ class ReportsRepository {
   }
 
   Future<ReportCatalog> catalog() async {
+    final selected = farmScope == null ? null : await farmScope;
+    if (farmScope != null && selected == null) {
+      throw const FormatException('Choose a farm in Farm Settings.');
+    }
     if (!demo) {
       return _live(
         () async => ReportCatalog.fromJson(
           Map<String, dynamic>.from(
-            await db.rpc('get_farmer_report_cycles') as Map,
+            await db.rpc(
+                  selected == null
+                      ? 'get_farmer_report_cycles'
+                      : 'get_farm_report_cycles',
+                  params: selected == null ? {} : {'p_farm': selected.id},
+                )
+                as Map,
           ),
         ),
       );
     }
-    final identity = await DemoAppRepository().farmerIdentity();
-    final ponds = await QuickInputRepository(demo: true).ponds();
-    final farmId = ponds.firstOrNull?.farmId ?? 'demo-farm';
+    final identity = await DemoAppRepository(farm: farmScope).farmerIdentity();
+    final ponds = await QuickInputRepository(
+      demo: true,
+      farm: farmScope,
+    ).ponds();
+    final farmId = selected?.id ?? ponds.firstOrNull?.farmId ?? 'demo-farm';
     final current = ponds.where((p) => p.farmId == farmId).toList();
     final cycles = <Map<String, dynamic>>[];
     final overview = PondOverviewRepository(demo: true);
@@ -117,6 +137,12 @@ class ReportsRepository {
     });
   }
 
+  Future<void> _requireFarm(String id) async {
+    if (farmScope != null && (await farmScope)?.id != id) {
+      throw const FormatException('Choose this farm in Farm Settings first.');
+    }
+  }
+
   Future<String> _key(String farm) async {
     final prefs = await SharedPreferences.getInstance();
     final account =
@@ -127,6 +153,7 @@ class ReportsRepository {
   }
 
   Future<List<SavedCycleReport>> saved(String farm) async {
+    await _requireFarm(farm);
     if (!demo) {
       final rows = await _live(
         () async =>
@@ -186,9 +213,13 @@ class ReportsRepository {
     return rows;
   }
 
-  Future<void> _rememberEditor(String farm, SavedCycleReport row) async {
+  Future<void> _rememberEditor(
+    String farm,
+    SavedCycleReport row,
+  ) => FarmLocalData.serialized(() async {
     final rows = await _editorSettings(farm);
     final prefs = await SharedPreferences.getInstance();
+    FarmLocalData.assertActive(prefs, farm);
     if (!await prefs.setStringList(
       '${await _key(farm)}:editor',
       [
@@ -200,18 +231,20 @@ class ReportsRepository {
         'The report was saved, but its filters could not be kept on this device. Please retry.',
       );
     }
-  }
+  });
 
-  Future<void> _write(String farm, List<SavedCycleReport> rows) async {
-    if (!await (await SharedPreferences.getInstance()).setStringList(
-      await _key(farm),
-      rows.map((r) => jsonEncode(r.toJson())).toList(),
-    )) {
-      throw const FormatException(
-        'The report selection could not be saved. Please retry.',
-      );
-    }
-  }
+  Future<void> _write(String farm, List<SavedCycleReport> rows) =>
+      FarmLocalData.serialized(() async {
+        FarmLocalData.assertActive(await SharedPreferences.getInstance(), farm);
+        if (!await (await SharedPreferences.getInstance()).setStringList(
+          await _key(farm),
+          rows.map((r) => jsonEncode(r.toJson())).toList(),
+        )) {
+          throw const FormatException(
+            'The report selection could not be saved. Please retry.',
+          );
+        }
+      });
 
   Future<SavedCycleReport> save({
     required String farm,
@@ -221,6 +254,7 @@ class ReportsRepository {
     String searchQuery = '',
     String? id,
   }) async {
+    await _requireFarm(farm);
     final clean = name.trim().replaceAll(RegExp(r'\s+'), ' '),
         ids = cycleIds.toSet().toList();
     if (clean.isEmpty || clean.runes.length > 60) {
@@ -301,6 +335,7 @@ class ReportsRepository {
   }
 
   Future<void> delete(String farm, String id) async {
+    await _requireFarm(farm);
     if (!demo) {
       await _live(
         () => db.rpc(
@@ -318,6 +353,7 @@ class ReportsRepository {
     required Iterable<String> cycleIds,
     SavedCycleReport? saved,
   }) async {
+    await _requireFarm(catalog.farmId);
     final ids = cycleIds.toSet().toList();
     if (ids.isEmpty) throw const FormatException('Choose at least one cycle.');
     if (!demo) {

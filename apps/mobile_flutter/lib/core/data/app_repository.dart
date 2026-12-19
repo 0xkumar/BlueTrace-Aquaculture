@@ -1,6 +1,9 @@
 import 'session_provider.dart';
+import 'farm_workspace.dart';
 import 'dart:async';
 import 'dart:convert';
+
+import '../domain/crop_feed_accounting.dart';
 import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +23,7 @@ import '../models/models.dart';
 import 'hatchery_join_repository.dart';
 import 'seed_repository.dart';
 import 'demo_store_transfers.dart';
+import 'quick_input_repository.dart';
 import 'pond_preparation_repository.dart';
 
 abstract interface class AppRepository {
@@ -118,6 +122,7 @@ abstract interface class AppRepository {
   Future<String> createFarmInvitation({
     required String mobile,
     required String role,
+    String permissionLevel = 'WRITE',
     List<String> pondIds,
     bool canViewFinancials,
     bool canViewMarket,
@@ -142,16 +147,19 @@ String pondApplicationRecordedAtUtc([DateTime? now]) =>
 
 final appRepositoryProvider = Provider<AppRepository>((ref) {
   ref.watch(authUserIdProvider);
-  if (AppConfig.demoMode) return DemoAppRepository();
-  return SupabaseAppRepository(Supabase.instance.client);
+  final farm = ref.watch(activeFarmProvider.future);
+  if (AppConfig.demoMode) return DemoAppRepository(farm: farm);
+  return SupabaseAppRepository(Supabase.instance.client, farm: farm);
 });
 
 class SupabaseAppRepository implements AppRepository {
   SupabaseAppRepository(
     this.db, {
+    this.farm,
     this.historyFinancialTimeout = const Duration(seconds: 8),
   });
   final SupabaseClient db;
+  final Future<FarmChoice?>? farm;
   final Duration historyFinancialTimeout;
   @override
   Future<FarmerIdentity> farmerIdentity() async {
@@ -164,25 +172,29 @@ class SupabaseAppRepository implements AppRepository {
         .select('full_name')
         .eq('id', user.id)
         .maybeSingle();
-    final ownedFarms = await db
-        .from('farms')
-        .select('name')
-        .eq('owner_user_id', user.id)
-        .isFilter('archived_at', null)
-        .order('created_at')
-        .limit(1);
-    String? farmName = (ownedFarms as List).isEmpty
-        ? null
-        : ownedFarms.first['name'] as String?;
-    if (farmName == null) {
-      final memberships = await db
-          .from('farm_members')
-          .select('farms(name)')
-          .eq('user_id', user.id)
-          .eq('status', 'ACTIVE')
+    final selected = farm == null ? null : await farm;
+    String? farmName = selected?.name;
+    if (farm == null) {
+      final ownedFarms = await db
+          .from('farms')
+          .select('name')
+          .eq('owner_user_id', user.id)
+          .isFilter('archived_at', null)
+          .order('created_at')
           .limit(1);
-      if ((memberships as List).isNotEmpty) {
-        farmName = memberships.first['farms']?['name'] as String?;
+      farmName = (ownedFarms as List).isEmpty
+          ? null
+          : ownedFarms.first['name'] as String?;
+      if (farmName == null) {
+        final memberships = await db
+            .from('farm_members')
+            .select('farms(name)')
+            .eq('user_id', user.id)
+            .eq('status', 'ACTIVE')
+            .limit(1);
+        if ((memberships as List).isNotEmpty) {
+          farmName = memberships.first['farms']?['name'] as String?;
+        }
       }
     }
     final metadataName = user.userMetadata?['full_name'] as String?;
@@ -478,7 +490,7 @@ class SupabaseAppRepository implements AppRepository {
     // pond_feed_entries grants farmers operational columns only. Financial
     // totals come from get_pond_financials, which checks financial permission.
     final feedColumns =
-        'id,inventory_product_id,feed_date,session_number,session_label,quantity_kg,feed_products(brand,product_name)';
+        'id,crop_id,inventory_product_id,feed_date,session_number,session_label,quantity_kg,feed_products(brand,product_name)';
     final harvestColumns =
         'harvest_date,created_at,is_partial,weight_kg,count_per_kg,notes${canViewFinancials ? ',price_per_kg,total_price,buyer_name' : ''}';
 
@@ -501,7 +513,7 @@ class SupabaseAppRepository implements AppRepository {
         (start, end) => db
             .from('count_samples')
             .select(
-              'sample_date,count_value,average_body_weight_g,sample_weight,sample_quantity,notes',
+              'id,crop_id,sample_date,count_value,average_body_weight_g,sample_weight,sample_quantity,notes',
             )
             .eq('pond_id', pondId)
             .order('sample_date')
@@ -558,10 +570,13 @@ class SupabaseAppRepository implements AppRepository {
         (start, end) => db
             .from('pond_crop_cycles')
             .select(
-              'id,stocking_date,culture_origin_date,closed_at,batch_month',
+              'id,stocking_date,culture_origin_date,closed_at,batch_month,previous_feed_kg,previous_feed_through',
             )
             .eq('pond_id', pondId)
+            .order('closed_at', ascending: false, nullsFirst: true)
             .order('stocking_date', ascending: false)
+            .order('created_at', ascending: false)
+            .order('id', ascending: false)
             .order('id')
             .range(start, end),
       ),
@@ -574,7 +589,10 @@ class SupabaseAppRepository implements AppRepository {
               'crop_id,stocking_date,supplier_name,source_kind,purchased_pl,bonus_pl',
             )
             .eq('pond_id', pondId)
+            .order('closed_at', ascending: false, nullsFirst: true)
             .order('stocking_date', ascending: false)
+            .order('created_at', ascending: false)
+            .order('id', ascending: false)
             .order('id')
             .range(start, end),
       ),
@@ -674,7 +692,8 @@ class SupabaseAppRepository implements AppRepository {
     if (currentCropStartDate != null) {
       for (final row in countRows) {
         final sampleDate = DateTime.parse(row['sample_date'] as String);
-        if (!sampleDate.isBefore(currentCropStartDate)) {
+        if ((row['crop_id'] == null || row['crop_id'] == currentCropId) &&
+            !sampleDate.isBefore(currentCropStartDate)) {
           currentCropCountRow = row;
         }
       }
@@ -1113,30 +1132,44 @@ class SupabaseAppRepository implements AppRepository {
               currentCycleFinancials['has_unpriced_harvests'] != true,
           seedAndTransportRupees: seedAndTransport,
           otherManualExpensesRupees: otherManual,
-          totalFeedKg:
-              feeds
-                  .where(
-                    (entry) =>
-                        currentCropStartDate == null ||
-                        !entry.date.isBefore(currentCropStartDate),
-                  )
-                  .fold<double>(0, (sum, entry) => sum + entry.quantityKg) +
-              feedTransfers
-                  .where(
-                    (entry) =>
-                        entry.incoming &&
-                        (currentCropId == null ||
-                            entry.cropId == currentCropId),
-                  )
-                  .fold<double>(0, (sum, entry) => sum + entry.feedKg) -
-              feedTransfers
-                  .where(
-                    (entry) =>
-                        !entry.incoming &&
-                        (currentCropId == null ||
-                            entry.cropId == currentCropId),
-                  )
-                  .fold<double>(0, (sum, entry) => sum + entry.feedKg),
+          totalFeedKg: cropFeedTotal(
+            through: DateTime.now(),
+            openingKg: cropRows.isEmpty
+                ? null
+                : (cropRows.first['previous_feed_kg'] as num?)?.toDouble(),
+            openingThrough: cropRows.isEmpty
+                ? null
+                : DateTime.tryParse(
+                    cropRows.first['previous_feed_through'] as String? ?? '',
+                  ),
+            daily: feedRows
+                .where(
+                  (row) =>
+                      row['crop_id'] == currentCropId ||
+                      row['crop_id'] == null &&
+                          (currentCropStartDate == null ||
+                              !DateTime.parse(
+                                row['feed_date'] as String,
+                              ).isBefore(currentCropStartDate)),
+                )
+                .map(
+                  (row) => (
+                    date: DateTime.parse(row['feed_date'] as String),
+                    kg: (row['quantity_kg'] as num).toDouble(),
+                  ),
+                ),
+            movements: feedTransfers
+                .where(
+                  (entry) =>
+                      entry.cropId == currentCropId || currentCropId == null,
+                )
+                .map(
+                  (entry) => (
+                    date: entry.date,
+                    kg: entry.feedKg * (entry.incoming ? 1 : -1),
+                  ),
+                ),
+          ),
           totalFeedCostRupees: (money['feed_cost'] as num).toDouble(),
           applicationExpensesRupees: (money['application_cost'] as num)
               .toDouble(),
@@ -1191,11 +1224,15 @@ class SupabaseAppRepository implements AppRepository {
 
   @override
   Future<List<PondSummary>> farmerPonds() async {
-    final rows = await db
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return [];
+    var query = db
         .from('ponds')
         .select(
           'id,farm_id,name,species,status,stocking_date,culture_origin_date,closed_at,purchased_pl,bonus_pl,check_tray_count,boundary_geojson,area_square_meters,location_updated_at',
         );
+    if (selected != null) query = query.eq('farm_id', selected.id);
+    final rows = await query;
     final preparations = await PondPreparationRepository(
       demo: false,
       client: db,
@@ -1406,16 +1443,19 @@ class SupabaseAppRepository implements AppRepository {
   }
 
   @override
-  Future<List<DealSummary>> farmerDeals() async => _deals();
+  Future<List<DealSummary>> farmerDeals() async => _deals(currentFarm: true);
   @override
   Future<List<DealSummary>> buyerDeals() async => _deals();
-  Future<List<DealSummary>> _deals() async {
-    final rows = await db
+  Future<List<DealSummary>> _deals({bool currentFarm = false}) async {
+    final selected = currentFarm && farm != null ? await farm : null;
+    if (currentFarm && farm != null && selected == null) return [];
+    var query = db
         .from('buyer_deals')
         .select(
-          'id,status,expected_count,indicative_price,ponds(name),buyer_profiles(company_name)',
-        )
-        .order('created_at', ascending: false);
+          'id,status,expected_count,indicative_price,ponds!inner(name,farm_id),buyer_profiles(company_name)',
+        );
+    if (selected != null) query = query.eq('ponds.farm_id', selected.id);
+    final rows = await query.order('created_at', ascending: false);
     return (rows as List)
         .map(
           (e) => DealSummary(
@@ -1432,12 +1472,15 @@ class SupabaseAppRepository implements AppRepository {
 
   @override
   Future<List<SeedAgreementSummary>> seedAgreements() async {
-    final rows = await db
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return [];
+    var query = db
         .from('seed_agreements')
         .select(
           'id,species,purchased_seed,bonus_seed,status,farmer_name_snapshot',
-        )
-        .order('created_at', ascending: false);
+        );
+    if (selected != null) query = query.eq('farm_id', selected.id);
+    final rows = await query.order('created_at', ascending: false);
     return (rows as List)
         .map(
           (e) => SeedAgreementSummary(
@@ -1454,12 +1497,17 @@ class SupabaseAppRepository implements AppRepository {
 
   @override
   Future<List<HarvestSummary>> harvests() async {
-    final rows = await db
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return [];
+    var query = db
         .from('harvests')
         .select(
-          'id,status,harvest_date,buyer_deals(ponds(name),buyer_profiles(company_name))',
-        )
-        .order('created_at', ascending: false);
+          'id,status,harvest_date,buyer_deals!inner(ponds!inner(name,farm_id),buyer_profiles(company_name))',
+        );
+    if (selected != null) {
+      query = query.eq('buyer_deals.ponds.farm_id', selected.id);
+    }
+    final rows = await query.order('created_at', ascending: false);
     return (rows as List).map((e) {
       final d = e['buyer_deals'] as Map<String, dynamic>?;
       final p = d?['ponds'] as Map<String, dynamic>?;
@@ -1522,11 +1570,15 @@ class SupabaseAppRepository implements AppRepository {
     PondCountProtocol.validateSampleCount(count);
     await db.from('count_samples').upsert({
       'pond_id': pondId,
+      'crop_id': await QuickInputRepository(
+        demo: false,
+        client: db,
+      ).currentFeedCropId(pondId),
       'sample_date': date.toIso8601String().substring(0, 10),
       'count_value': count,
       'notes': notes?.trim(),
       'entered_by': db.auth.currentUser!.id,
-    }, onConflict: 'pond_id,sample_date');
+    }, onConflict: 'pond_id,crop_id,sample_date');
   }
 
   @override
@@ -1554,6 +1606,7 @@ class SupabaseAppRepository implements AppRepository {
     final rows = await db
         .from('feed_products')
         .select('id,brand,product_name')
+        .eq('platform_managed', true)
         .eq('active', true)
         .or('species_scope.is.null,species_scope.eq.VANNAMEI')
         .order('brand');
@@ -1598,6 +1651,13 @@ class SupabaseAppRepository implements AppRepository {
         .from('pond_feed_entries')
         .select('session_number,session_label,quantity_kg,created_at')
         .eq('pond_id', pondId)
+        .eq(
+          'crop_id',
+          await QuickInputRepository(
+            demo: false,
+            client: db,
+          ).currentFeedCropId(pondId),
+        )
         .eq('feed_date', date.toIso8601String().substring(0, 10))
         .order('session_number');
     return {
@@ -1615,13 +1675,32 @@ class SupabaseAppRepository implements AppRepository {
     Future<dynamic> financials() async {
       try {
         return await db.rpc(
-          'get_pond_cycle_financials',
+          'get_pond_insight_financials',
           params: {'p_pond': pondId},
         );
       } on PostgrestException catch (error) {
         // Assigned staff can use operational insights without a financial grant.
         // The operational RPC must still succeed for this pond.
         if (error.code == '42501') return const <Map<String, dynamic>>[];
+        if (error.code == 'PGRST202' || error.code == '42883') {
+          // Older servers can still supply totals. Their combined expense
+          // amount cannot honestly be labelled as the new non-PL subtotal.
+          try {
+            final legacy = await db.rpc(
+              'get_pond_cycle_financials',
+              params: {'p_pond': pondId},
+            );
+            return [
+              for (final row in legacy as List)
+                {...row as Map, 'other_expenses': null},
+            ];
+          } on PostgrestException catch (legacyError) {
+            if (legacyError.code == '42501') {
+              return const <Map<String, dynamic>>[];
+            }
+            rethrow;
+          }
+        }
         rethrow;
       }
     }
@@ -1672,6 +1751,10 @@ class SupabaseAppRepository implements AppRepository {
       otherExpenses: number(financial, 'other_expenses'),
       totalExpenditure: number(financial, 'total_expenditure'),
       estimatedStockValue: number(financial, 'estimated_stock_value'),
+      plCost: number(financial, 'pl_cost'),
+      transportationCost: number(financial, 'transportation_cost'),
+      valuationCount: number(financial, 'valuation_count'),
+      valuationPricePerKg: number(financial, 'valuation_price_per_kg'),
       ruleVersion: (operational['rule_version'] as num?)?.toInt(),
       totalFeedKg: number(payload, 'total_feed_kg'),
       totalFeedComplete: payload['total_feed_complete'] != false,
@@ -1876,27 +1959,30 @@ class SupabaseAppRepository implements AppRepository {
     double? transportationOtherExpensesRupees,
   }) async {
     SpeciesPolicy.requireEnabled(species);
-    final farm = await db
-        .from('farms')
-        .select('id')
-        .eq('owner_user_id', db.auth.currentUser!.id)
-        .isFilter('archived_at', null)
-        .order('created_at')
-        .limit(1)
-        .single();
-    final selectedFarmId = farmId ?? farm['id'] as String;
+    final selected = farm == null ? null : await farm;
+    if (farm != null &&
+        (selected == null ||
+            !selected.isOwner ||
+            (farmId != null && farmId != selected.id))) {
+      throw const FormatException(
+        'Choose an owned farm in Farm Settings before adding a pond.',
+      );
+    }
+    final selectedFarmId = farmId ?? selected?.id;
+    if (selectedFarmId == null) {
+      throw const FormatException('Choose a farm first.');
+    }
     final farmPonds = await db
         .from('ponds')
         .select('name,status')
         .eq('farm_id', selectedFarmId);
     if (farmPonds.any(
       (pond) =>
-          pond['status'] == 'ACTIVE' &&
           (pond['name'] as String).trim().toLowerCase() ==
-              name.trim().toLowerCase(),
+          name.trim().toLowerCase(),
     )) {
       throw const FormatException(
-        'A pond with this name already exists in this farm. Choose a different pond name.',
+        'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
       );
     }
     try {
@@ -1923,9 +2009,13 @@ class SupabaseAppRepository implements AppRepository {
     } on PostgrestException catch (error) {
       if (error.code == '23505' &&
           (error.message.contains('ponds_farm_id_name_key') ||
-              error.message.contains('ponds_active_farm_name'))) {
+              error.message.contains('ponds_active_farm_name') ||
+              error.message.contains('ponds_persistent_farm_name_key') ||
+              error.message.startsWith(
+                'A pond with this name already exists in this farm',
+              ))) {
         throw const FormatException(
-          'A pond with this name already exists in this farm. Choose a different pond name.',
+          'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
         );
       }
       if (error.code == 'PGRST202') {
@@ -1941,26 +2031,25 @@ class SupabaseAppRepository implements AppRepository {
   Future<String> createFarmInvitation({
     required String mobile,
     required String role,
+    String permissionLevel = 'WRITE',
     List<String> pondIds = const [],
     bool canViewFinancials = false,
     bool canViewMarket = false,
   }) async {
-    final farm = await db
-        .from('farms')
-        .select('id')
-        .eq('owner_user_id', db.auth.currentUser!.id)
-        .isFilter('archived_at', null)
-        .order('created_at')
-        .limit(1)
-        .single();
+    final selected = farm == null ? null : await farm;
+    if (selected == null || !selected.isOwner) {
+      throw const FormatException(
+        'Only this farm’s owner can invite team members.',
+      );
+    }
     final result = await db.rpc(
       'create_farm_invitation',
       params: {
-        'p_farm_id': farm['id'],
+        'p_farm_id': selected.id,
         'p_mobile': mobile,
         'p_role': role,
         'p_pond_ids': pondIds,
-        'p_permission_level': 'WRITE',
+        'p_permission_level': permissionLevel,
         'p_can_view_financials': canViewFinancials,
         'p_can_view_market': canViewMarket,
       },
@@ -1970,11 +2059,23 @@ class SupabaseAppRepository implements AppRepository {
 
   @override
   Future<void> claimFarmInvitation({required String code}) async {
-    await db.rpc('claim_farm_invitation', params: {'p_invite_code': code});
+    final member = await db.rpc(
+      'claim_farm_invitation',
+      params: {'p_invite_code': code},
+    );
+    if (member is Map && member['farm_id'] is String) {
+      await FarmWorkspaceRepository(
+        demo: false,
+        client: db,
+        accountId: db.auth.currentUser?.id,
+      ).saveSelection(member['farm_id'] as String);
+    }
   }
 }
 
 class DemoAppRepository implements AppRepository {
+  DemoAppRepository({this.farm});
+  final Future<FarmChoice?>? farm;
   static const _pondsKey = 'aqualedger.demo.ponds.v1';
   static const _feedKey = 'aqualedger.demo.feed.v1';
   static const _countKey = 'aqualedger.demo.counts.v1';
@@ -1993,13 +2094,16 @@ class DemoAppRepository implements AppRepository {
   @override
   Future<FarmerIdentity> farmerIdentity() async {
     final prefs = await SharedPreferences.getInstance();
+    final selected = farm == null ? null : await farm;
     return FarmerIdentity(
       name: prefs.getString(_farmerNameKey)?.trim().isNotEmpty == true
           ? prefs.getString(_farmerNameKey)!.trim()
           : 'Farmer',
-      farmName: prefs.getString(_farmKey)?.trim().isNotEmpty == true
-          ? prefs.getString(_farmKey)!.trim()
-          : 'Your farm',
+      farmName:
+          selected?.name ??
+          (prefs.getString(_farmKey)?.trim().isNotEmpty == true
+              ? prefs.getString(_farmKey)!.trim()
+              : 'Your farm'),
     );
   }
 
@@ -2316,10 +2420,17 @@ class DemoAppRepository implements AppRepository {
           amountRupees: transportation,
         ),
     ];
-    final currentCropCounts = stockingDate == null
-        ? <PondCountHistoryEntry>[]
-        : (counts.where((entry) => !entry.date.isBefore(stockingDate)).toList()
-            ..sort((a, b) => a.date.compareTo(b.date)));
+    final currentCropCounts =
+        _decodeRows(prefs.getStringList(_countKey))
+            .where((row) => recordBelongsToCrop(row, pond ?? {}, 'sample_date'))
+            .map(
+              (row) => PondCountHistoryEntry(
+                date: DateTime.parse(row['sample_date'] as String),
+                count: (row['count_value'] as num).toDouble(),
+              ),
+            )
+            .toList()
+          ..sort((a, b) => a.date.compareTo(b.date));
     final latestCount = currentCropCounts.isEmpty
         ? null
         : currentCropCounts.last.count;
@@ -2366,25 +2477,45 @@ class DemoAppRepository implements AppRepository {
                 demoTransferDelta('transport_cost_rupees'),
             otherManualExpensesRupees:
                 dailyExpenseTotal + demoTransferDelta('other_cost_rupees'),
-            totalFeedKg:
-                feeds
-                    .where(
-                      (entry) =>
-                          stockingDate == null ||
-                          !entry.date.isBefore(stockingDate),
-                    )
-                    .fold<double>(0, (sum, entry) => sum + entry.quantityKg) +
-                feedTransfers
-                    .where((entry) => entry.incoming)
-                    .fold<double>(0, (sum, entry) => sum + entry.feedKg) -
-                feedTransfers
-                    .where((entry) => !entry.incoming)
-                    .fold<double>(0, (sum, entry) => sum + entry.feedKg),
+            totalFeedKg: cropFeedTotal(
+              through: DateTime.now(),
+              openingKg: (pond['previous_feed_kg'] as num?)?.toDouble(),
+              openingThrough: DateTime.tryParse(
+                pond['previous_feed_through'] as String? ?? '',
+              ),
+              daily: feedRows
+                  .where((row) => recordBelongsToCrop(row, pond, 'feed_date'))
+                  .map(
+                    (row) => (
+                      date: DateTime.parse(row['feed_date'] as String),
+                      kg: (row['quantity_kg'] as num).toDouble(),
+                    ),
+                  ),
+              movements: feedTransfers
+                  .where(
+                    (entry) =>
+                        entry.cropId == null ||
+                        entry.cropId == demoCropId(pond),
+                  )
+                  .map(
+                    (entry) => (
+                      date: entry.date,
+                      kg: entry.feedKg * (entry.incoming ? 1 : -1),
+                    ),
+                  ),
+            ),
             totalFeedCostRupees:
-                feeds.fold<double>(
-                  0,
-                  (sum, entry) => sum + (entry.costRupees ?? 0),
-                ) +
+                feedRows
+                    .where(
+                      (row) =>
+                          row['inventory_product_id'] != null &&
+                          recordBelongsToCrop(row, pond, 'feed_date'),
+                    )
+                    .fold<double>(
+                      0,
+                      (sum, row) =>
+                          sum + (row['cost_snapshot'] as num? ?? 0).toDouble(),
+                    ) +
                 demoTransferDelta('feed_cost_rupees'),
             applicationExpensesRupees:
                 applications.fold<double>(
@@ -2465,13 +2596,16 @@ class DemoAppRepository implements AppRepository {
     Map<String, dynamic>? pond,
     List<Map<String, dynamic>> transfers,
   ) {
-    var date = pond?['stocking_date'] as String?;
-    if (date == null) return null;
+    final start = DateTime.tryParse(pond?['stocking_date'] as String? ?? '');
+    if (start == null) return null;
+    var date = start;
     for (final transfer in _demoOutboundTransfers(pond, transfers)) {
-      final shiftedOn = transfer['shift_date'] as String;
-      if (shiftedOn.compareTo(date!) > 0) date = shiftedOn;
+      final nextDay = DateTime.parse(
+        transfer['shift_date'] as String,
+      ).add(const Duration(days: 1));
+      if (nextDay.isAfter(date)) date = nextDay;
     }
-    return DateTime.parse(date!);
+    return date;
   }
 
   double? _demoWeight({
@@ -2597,6 +2731,8 @@ class DemoAppRepository implements AppRepository {
   @override
   Future<List<PondSummary>> farmerPonds() async {
     final prefs = await SharedPreferences.getInstance();
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return [];
     final preparations = await PondPreparationRepository(
       demo: true,
     ).summaries();
@@ -2609,123 +2745,138 @@ class DemoAppRepository implements AppRepository {
       prefs.getStringList('aqualedger.demo.nursery_transfers.v1'),
     );
     final today = DateUtils.dateOnly(DateTime.now());
-    return (prefs.getStringList(_pondsKey) ?? []).map((raw) {
-      final row = jsonDecode(raw) as Map<String, dynamic>;
-      final cultureStart = row['culture_origin_date'] ?? row['stocking_date'];
-      final doc = cultureStart == null
-          ? 0
-          : DateUtils.dateOnly(DateTime.now())
-                .difference(
-                  DateUtils.dateOnly(DateTime.parse(cultureStart as String)),
-                )
-                .inDays;
-      final pondFeedRows = feedRows
-          .where(
-            (feed) =>
-                feed['pond_id'] == row['id'] &&
-                row['stocking_date'] != null &&
-                (feed['feed_date'] as String).compareTo(
-                      row['stocking_date'] as String,
-                    ) >=
-                    0,
-          )
-          .toList();
-      final todayFeed = pondFeedRows
-          .where((feed) => feed['feed_date'] == _day(today))
-          .fold<double>(
-            0,
-            (sum, feed) => sum + (feed['quantity_kg'] as num).toDouble(),
-          );
-      final pondCounts =
-          countRows
+    return (prefs.getStringList(_pondsKey) ?? [])
+        .where(
+          (raw) =>
+              selected == null ||
+              ((jsonDecode(raw) as Map)['farm_id'] ?? 'demo-farm') ==
+                  selected.id,
+        )
+        .map((raw) {
+          final row = jsonDecode(raw) as Map<String, dynamic>;
+          final cultureStart =
+              row['culture_origin_date'] ?? row['stocking_date'];
+          final doc = cultureStart == null
+              ? 0
+              : DateUtils.dateOnly(DateTime.now())
+                    .difference(
+                      DateUtils.dateOnly(
+                        DateTime.parse(cultureStart as String),
+                      ),
+                    )
+                    .inDays;
+          final pondFeedRows = feedRows
               .where(
-                (sample) =>
-                    sample['pond_id'] == row['id'] &&
+                (feed) =>
+                    recordBelongsToCrop(feed, row, 'feed_date') &&
                     row['stocking_date'] != null &&
-                    (sample['sample_date'] as String).compareTo(
+                    (feed['feed_date'] as String).compareTo(
                           row['stocking_date'] as String,
                         ) >=
                         0,
               )
-              .toList()
-            ..sort(
-              (a, b) => (b['sample_date'] as String).compareTo(
-                a['sample_date'] as String,
-              ),
-            );
-      final latestCount = pondCounts.isEmpty
-          ? null
-          : (pondCounts.first['count_value'] as num).toDouble();
-      final countDate = pondCounts.isEmpty
-          ? null
-          : DateTime.parse(pondCounts.first['sample_date'] as String);
-      final countAge = countDate == null
-          ? null
-          : today.difference(DateUtils.dateOnly(countDate)).inDays;
-      final species = row['species'] == 'TIGER'
-          ? Species.tiger
-          : Species.vannamei;
-      final estimate = _demoEstimate(
-        doc: doc,
-        species: species,
-        latestCount: latestCount,
-        feedRows: pondFeedRows,
-        feedDays: feedDays.where((day) => day['pond_id'] == row['id']).toList(),
-        availablePl:
-            ((row['purchased_pl'] as num? ?? 0).toInt() +
-                    (row['bonus_pl'] as num? ?? 0).toInt() -
-                    _demoShiftedPl(row, transfers))
-                .clamp(0, 1000000000),
-        areaSquareMeters: (row['area_square_meters'] as num?)?.toDouble(),
-        countDate: countDate,
-        feedValidFrom: _demoFeedValidFrom(row, transfers),
-      );
-      return PondSummary(
-        id: row['id'],
-        preparationRecordCount:
-            (preparations[row['id']]?['preparation_record_count'] as num?)
-                ?.toInt() ??
-            0,
-        preparationCostRupees:
-            (preparations[row['id']]?['preparation_cost_rupees'] as num?)
-                ?.toDouble(),
-        farmId: row['farm_id'] ?? 'demo-farm',
-        purchasedPl: row['purchased_pl'] ?? 0,
-        bonusPl: row['bonus_pl'] ?? 0,
-        checkTrayCount: (row['check_tray_count'] as num?)?.toInt() ?? 0,
-        cycleClosed: (row['status'] ?? 'ACTIVE') != 'ACTIVE',
-        cultureStartDate: DateTime.tryParse(
-          row['stocking_date'] as String? ?? '',
-        ),
-        closedAt: DateTime.tryParse(
-          row['closed_at'] as String? ?? '',
-        )?.toLocal(),
-        name: row['name'],
-        species: species,
-        doc: doc,
-        todayFeedKg: todayFeed,
-        latestCount: latestCount,
-        countAgeDays: countAge,
-        estimatedBiomassKg: estimate?.biomassKg,
-        status: PondCountProtocol.status(
-          doc: doc,
-          latestCount: latestCount,
-          countAgeDays: countAge,
-          stocked:
-              row['stocking_date'] != null &&
-              ((row['purchased_pl'] as num? ?? 0) +
-                      (row['bonus_pl'] as num? ?? 0)) >
-                  0,
-        ),
-        boundary: row['boundary_geojson'] == null
-            ? null
-            : PondBoundary.fromGeoJson(
-                Map<String, dynamic>.from(row['boundary_geojson']),
-              ),
-        areaSquareMeters: (row['area_square_meters'] as num?)?.toDouble(),
-        locationUpdatedAt: DateTime.tryParse(row['location_updated_at'] ?? ''),
-      );
-    }).toList();
+              .toList();
+          final todayFeed = pondFeedRows
+              .where((feed) => feed['feed_date'] == _day(today))
+              .fold<double>(
+                0,
+                (sum, feed) => sum + (feed['quantity_kg'] as num).toDouble(),
+              );
+          final pondCounts =
+              countRows
+                  .where(
+                    (sample) =>
+                        recordBelongsToCrop(sample, row, 'sample_date') &&
+                        row['stocking_date'] != null &&
+                        (sample['sample_date'] as String).compareTo(
+                              row['stocking_date'] as String,
+                            ) >=
+                            0,
+                  )
+                  .toList()
+                ..sort(
+                  (a, b) => (b['sample_date'] as String).compareTo(
+                    a['sample_date'] as String,
+                  ),
+                );
+          final latestCount = pondCounts.isEmpty
+              ? null
+              : (pondCounts.first['count_value'] as num).toDouble();
+          final countDate = pondCounts.isEmpty
+              ? null
+              : DateTime.parse(pondCounts.first['sample_date'] as String);
+          final countAge = countDate == null
+              ? null
+              : today.difference(DateUtils.dateOnly(countDate)).inDays;
+          final species = row['species'] == 'TIGER'
+              ? Species.tiger
+              : Species.vannamei;
+          final estimate = _demoEstimate(
+            doc: doc,
+            species: species,
+            latestCount: latestCount,
+            feedRows: pondFeedRows,
+            feedDays: feedDays
+                .where((day) => recordBelongsToCrop(day, row, 'feed_date'))
+                .toList(),
+            availablePl:
+                ((row['purchased_pl'] as num? ?? 0).toInt() +
+                        (row['bonus_pl'] as num? ?? 0).toInt() -
+                        _demoShiftedPl(row, transfers))
+                    .clamp(0, 1000000000),
+            areaSquareMeters: (row['area_square_meters'] as num?)?.toDouble(),
+            countDate: countDate,
+            feedValidFrom: _demoFeedValidFrom(row, transfers),
+          );
+          return PondSummary(
+            id: row['id'],
+            preparationRecordCount:
+                (preparations[row['id']]?['preparation_record_count'] as num?)
+                    ?.toInt() ??
+                0,
+            preparationCostRupees:
+                (preparations[row['id']]?['preparation_cost_rupees'] as num?)
+                    ?.toDouble(),
+            farmId: row['farm_id'] ?? 'demo-farm',
+            purchasedPl: row['purchased_pl'] ?? 0,
+            bonusPl: row['bonus_pl'] ?? 0,
+            checkTrayCount: (row['check_tray_count'] as num?)?.toInt() ?? 0,
+            cycleClosed: (row['status'] ?? 'ACTIVE') != 'ACTIVE',
+            cultureStartDate: DateTime.tryParse(
+              row['stocking_date'] as String? ?? '',
+            ),
+            closedAt: DateTime.tryParse(
+              row['closed_at'] as String? ?? '',
+            )?.toLocal(),
+            name: row['name'],
+            species: species,
+            doc: doc,
+            todayFeedKg: todayFeed,
+            latestCount: latestCount,
+            countAgeDays: countAge,
+            estimatedBiomassKg: estimate?.biomassKg,
+            status: PondCountProtocol.status(
+              doc: doc,
+              latestCount: latestCount,
+              countAgeDays: countAge,
+              stocked:
+                  row['stocking_date'] != null &&
+                  ((row['purchased_pl'] as num? ?? 0) +
+                          (row['bonus_pl'] as num? ?? 0)) >
+                      0,
+            ),
+            boundary: row['boundary_geojson'] == null
+                ? null
+                : PondBoundary.fromGeoJson(
+                    Map<String, dynamic>.from(row['boundary_geojson']),
+                  ),
+            areaSquareMeters: (row['area_square_meters'] as num?)?.toDouble(),
+            locationUpdatedAt: DateTime.tryParse(
+              row['location_updated_at'] ?? '',
+            ),
+          );
+        })
+        .toList();
   }
 
   @override
@@ -2884,19 +3035,25 @@ class DemoAppRepository implements AppRepository {
     required String idempotencyKey,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    final pond = _decodeRows(
+      prefs.getStringList(_pondsKey),
+    ).where((row) => row['id'] == pondId).firstOrNull;
+    bool belongs(Map<String, dynamic> row, String dateKey) => pond == null
+        ? row['pond_id'] == pondId
+        : recordBelongsToCrop(row, pond, dateKey);
     final rows = _decodeRows(prefs.getStringList(_feedKey));
     final day = _day(date);
     final previous = rows
         .where(
           (row) =>
-              row['pond_id'] == pondId &&
+              belongs(row, 'feed_date') &&
               row['feed_date'] == day &&
               row['session_number'] == session,
         )
         .firstOrNull;
     if (rows.any(
       (r) =>
-          r['pond_id'] == pondId &&
+          belongs(r, 'feed_date') &&
           r['feed_date'] == day &&
           r['inventory_product_id'] != null,
     )) {
@@ -2907,6 +3064,7 @@ class DemoAppRepository implements AppRepository {
     rows.remove(previous);
     rows.add({
       'pond_id': pondId,
+      if (pond != null) 'crop_id': demoCropId(pond),
       'feed_date': day,
       'session_number': session,
       'feed_product_id': feedProductId,
@@ -2930,11 +3088,17 @@ class DemoAppRepository implements AppRepository {
     required int session,
   }) async {
     final prefs = await SharedPreferences.getInstance();
+    final pond = _decodeRows(
+      prefs.getStringList(_pondsKey),
+    ).where((row) => row['id'] == pondId).firstOrNull;
+    bool belongs(Map<String, dynamic> row, String dateKey) => pond == null
+        ? row['pond_id'] == pondId
+        : recordBelongsToCrop(row, pond, dateKey);
     final rows = _decodeRows(prefs.getStringList(_feedKey));
     final row = rows
         .where(
           (item) =>
-              item['pond_id'] == pondId &&
+              belongs(item, 'feed_date') &&
               item['feed_date'] == _day(date) &&
               item['session_number'] == session,
         )
@@ -2961,13 +3125,20 @@ class DemoAppRepository implements AppRepository {
   }) async {
     PondCountProtocol.validateSampleCount(count);
     final prefs = await SharedPreferences.getInstance();
+    final pond = _decodeRows(
+      prefs.getStringList(_pondsKey),
+    ).where((row) => row['id'] == pondId).firstOrNull;
+    bool belongs(Map<String, dynamic> row, String dateKey) => pond == null
+        ? row['pond_id'] == pondId
+        : recordBelongsToCrop(row, pond, dateKey);
     final rows = _decodeRows(prefs.getStringList(_countKey));
     final day = _day(date);
     rows.removeWhere(
-      (row) => row['pond_id'] == pondId && row['sample_date'] == day,
+      (row) => belongs(row, 'sample_date') && row['sample_date'] == day,
     );
     rows.add({
       'pond_id': pondId,
+      if (pond != null) 'crop_id': demoCropId(pond),
       'sample_date': day,
       'count_value': count,
       'notes': notes?.trim(),
@@ -2978,7 +3149,7 @@ class DemoAppRepository implements AppRepository {
     );
     // Saving a sample is an explicit recalculation request, even when the
     // farmer keeps the same count and date while correcting its feed records.
-    await prefs.remove('aqualedger.demo.pond-insights.v3.$pondId');
+    await prefs.remove('aqualedger.demo.pond-insights.v4.$pondId');
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
 
@@ -3010,12 +3181,20 @@ class DemoAppRepository implements AppRepository {
     String pondId,
     DateTime date,
   ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final pond = _decodeRows(
+      prefs.getStringList(_pondsKey),
+    ).where((row) => row['id'] == pondId).firstOrNull;
     final rows = _decodeRows(
       (await SharedPreferences.getInstance()).getStringList(_feedKey),
     );
     return {
       for (final row in rows.where(
-        (row) => row['pond_id'] == pondId && row['feed_date'] == _day(date),
+        (row) =>
+            (pond == null
+                ? row['pond_id'] == pondId
+                : recordBelongsToCrop(row, pond, 'feed_date')) &&
+            row['feed_date'] == _day(date),
       ))
         (row['session_number'] as num).toInt(): DailyFeedSession(
           quantityKg: (row['quantity_kg'] as num).toDouble(),
@@ -3034,7 +3213,11 @@ class DemoAppRepository implements AppRepository {
     final feedRows = _decodeRows(prefs.getStringList(_feedKey))
         .where(
           (item) =>
-              item['pond_id'] == pondId &&
+              recordBelongsToCrop(
+                item,
+                row ?? {},
+                item['feed_date'] == null ? 'sample_date' : 'feed_date',
+              ) &&
               row?['stocking_date'] != null &&
               (item['feed_date'] as String).compareTo(today) <= 0 &&
               ((item['feed_date'] ?? item['sample_date']) as String).compareTo(
@@ -3047,7 +3230,11 @@ class DemoAppRepository implements AppRepository {
         _decodeRows(prefs.getStringList(_countKey))
             .where(
               (item) =>
-                  item['pond_id'] == pondId &&
+                  recordBelongsToCrop(
+                    item,
+                    row ?? {},
+                    item['feed_date'] == null ? 'sample_date' : 'feed_date',
+                  ) &&
                   row?['stocking_date'] != null &&
                   (item['sample_date'] as String).compareTo(today) <= 0 &&
                   ((item['feed_date'] ?? item['sample_date']) as String)
@@ -3079,9 +3266,7 @@ class DemoAppRepository implements AppRepository {
     final stocked =
         (row?['purchased_pl'] as num? ?? 0).toInt() +
         (row?['bonus_pl'] as num? ?? 0).toInt();
-    final transfers = _decodeRows(
-      prefs.getStringList('aqualedger.demo.nursery_transfers.v1'),
-    );
+    final transfers = demoStoreTransfers(prefs);
     final shifted = _demoShiftedPl(row, transfers);
     final available = (stocked - shifted).clamp(0, stocked);
     final modeled =
@@ -3101,9 +3286,10 @@ class DemoAppRepository implements AppRepository {
       species: species,
       latestCount: latestCount,
       feedRows: feedRows,
-      feedDays: _decodeRows(
-        prefs.getStringList('aqualedger.demo.feed_details.v1'),
-      ).where((day) => day['pond_id'] == pondId).toList(),
+      feedDays:
+          _decodeRows(prefs.getStringList('aqualedger.demo.feed_details.v1'))
+              .where((day) => recordBelongsToCrop(day, row ?? {}, 'feed_date'))
+              .toList(),
       availablePl: available,
       areaSquareMeters: area,
       countDate: countDate,
@@ -3134,33 +3320,49 @@ class DemoAppRepository implements AppRepository {
               stockedOn,
               registeredOn,
             ));
-    double recordedFeedThrough(String date) => feedRows
-        .where(
-          (feed) =>
-              (feed['feed_date'] as String).compareTo(date) <= 0 &&
-              (previousFeed == null ||
-                  cutoff == null ||
-                  (feed['feed_date'] as String).compareTo(cutoff) > 0),
-        )
-        .fold<double>(
-          0,
-          (total, feed) => total + (feed['quantity_kg'] as num).toDouble(),
-        );
-    final totalFeed = (previousFeed ?? 0) + recordedFeedThrough(today);
+    double netFeedThrough(DateTime date) => cropFeedTotal(
+      through: date,
+      openingKg: previousFeed,
+      openingThrough: DateTime.tryParse(cutoff ?? ''),
+      daily: feedRows.map(
+        (feed) => (
+          date: DateTime.parse(feed['feed_date'] as String),
+          kg: (feed['quantity_kg'] as num).toDouble(),
+        ),
+      ),
+      movements: transfers
+          .where(
+            (transfer) =>
+                transfer['source_crop_id'] == demoCropId(row!) ||
+                transfer['destination_crop_id'] == demoCropId(row) ||
+                transfer['source_crop_id'] == null &&
+                    transfer['source_pond_id'] == pondId ||
+                transfer['destination_crop_id'] == null &&
+                    transfer['destination_pond_id'] == pondId,
+          )
+          .map(
+            (transfer) => (
+              date: DateTime.parse(transfer['shift_date'] as String),
+              kg:
+                  (transfer['inherited_feed_kg'] as num? ?? 0).toDouble() *
+                  (transfer['source_pond_id'] == pondId ? -1 : 1),
+            ),
+          ),
+    );
+    final totalFeed = netFeedThrough(DateTime.parse(today));
     double? feedThroughBasis(DateTime basis) {
       if (!totalComplete) return null;
       final date = _day(basis);
-      // A bulk opening balance cannot be divided into earlier calendar dates.
       if (previousFeed != null &&
           (cutoff == null ? date != today : date.compareTo(cutoff) < 0)) {
         return null;
       }
-      return (previousFeed ?? 0) + recordedFeedThrough(date);
+      return netFeedThrough(basis);
     }
 
     double? fcr;
     DateTime? fcrBasis;
-    final cacheKey = 'aqualedger.demo.pond-insights.v3.$pondId';
+    final cacheKey = 'aqualedger.demo.pond-insights.v4.$pondId';
     final cachedText = prefs.getString(cacheKey);
     if (countBased && cachedText != null && (frozen || estimate == null)) {
       final cached = jsonDecode(cachedText) as Map<String, dynamic>;
@@ -3190,7 +3392,15 @@ class DemoAppRepository implements AppRepository {
         );
         calculatedOn = DateTime.parse(cached['calculated_on'] as String);
         if (frozen) {
-          fcr = (cached['fcr'] as num?)?.toDouble();
+          final feed = feedThroughBasis(
+            DateTime.parse(
+              cached['fcr_basis_date'] as String? ??
+                  cached['basis_date'] as String,
+            ),
+          );
+          fcr = feed == null || estimate.biomassKg <= 0
+              ? null
+              : feed / estimate.biomassKg;
           fcrBasis = DateTime.tryParse(
             cached['fcr_basis_date'] as String? ?? '',
           );
@@ -3439,16 +3649,24 @@ class DemoAppRepository implements AppRepository {
     SpeciesPolicy.requireEnabled(species);
     final prefs = await SharedPreferences.getInstance();
     final rows = [...?prefs.getStringList(_pondsKey)];
-    final selectedFarmId = farmId ?? 'demo-farm';
+    final selected = farm == null ? null : await farm;
+    if (farm != null &&
+        (selected == null ||
+            !selected.isOwner ||
+            (farmId != null && farmId != selected.id))) {
+      throw const FormatException(
+        'Choose an owned farm in Farm Settings first.',
+      );
+    }
+    final selectedFarmId = farmId ?? selected?.id ?? 'demo-farm';
     if (rows.any((raw) {
       final pond = jsonDecode(raw) as Map<String, dynamic>;
       return (pond['farm_id'] ?? 'demo-farm') == selectedFarmId &&
-          (pond['status'] ?? 'ACTIVE') == 'ACTIVE' &&
           (pond['name'] as String).trim().toLowerCase() ==
               name.trim().toLowerCase();
     })) {
       throw const FormatException(
-        'A pond with this name already exists in this farm. Choose a different pond name.',
+        'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
       );
     }
     final now = DateTime.now().toUtc().toIso8601String();
@@ -3484,6 +3702,7 @@ class DemoAppRepository implements AppRepository {
   Future<String> createFarmInvitation({
     required String mobile,
     required String role,
+    String permissionLevel = 'WRITE',
     List<String> pondIds = const [],
     bool canViewFinancials = false,
     bool canViewMarket = false,

@@ -1,3 +1,7 @@
+import '../../core/data/quick_input_repository.dart' show quickPondsProvider;
+import '../../core/data/farm_team_repository.dart';
+import 'farm_workspace_screen.dart' show farmWorkspaceError;
+import '../../core/data/farm_workspace.dart';
 import '../../core/widgets/session_draft.dart';
 import 'quick_cycle_screen.dart';
 import '../../core/widgets/aqua_dropdown.dart';
@@ -36,9 +40,11 @@ import 'compact_farmer_home.dart';
 import 'create_pond_block_screen.dart';
 import 'pond_block_success_dialog.dart';
 import 'pond_page_design.dart';
+import 'pond_insights_sections.dart';
 import 'pond_list_controls.dart';
 import 'pond_overview_content.dart';
 import 'pond_edit_screen.dart';
+import 'pond_activity_screen.dart';
 import 'pond_sharing_screen.dart';
 import '../../core/widgets/form_control_design.dart';
 
@@ -142,7 +148,7 @@ class FarmerPondsScreen extends ConsumerStatefulWidget {
 
 enum _PondListFilter { all, blocks, running, preparation, ready, starred }
 
-enum _PondListAction { addPond, createBlock, editBlock }
+enum _PondListAction { addPond, createBlock, editBlock, activity }
 
 String _pondFilterLabel(_PondListFilter filter) => switch (filter) {
   _PondListFilter.all => 'All ponds',
@@ -187,39 +193,22 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
   ];
 
   static const _unassignedBlockId = 'unassigned';
-  List<_PondListFilter> _primaryViews = [
-    _PondListFilter.running,
-    _PondListFilter.ready,
+  final List<_PondListFilter> _primaryViews = [
     _PondListFilter.all,
+    _PondListFilter.running,
+    _PondListFilter.starred,
   ];
-  bool _primaryDataKnown = false;
-  List<_PondListFilter>? _restoredPrimaryViews;
 
-  void _syncPrimaryViews(List<PondSummary> ponds) {
-    final preparing = ponds.any((pond) => pond.isPreparing);
-    final ready = ponds.any((pond) => !_pondRunning(pond) && !pond.isPreparing);
-    final next = [
-      _PondListFilter.running,
-      preparing ? _PondListFilter.preparation : _PondListFilter.ready,
-      preparing && ready ? _PondListFilter.ready : _PondListFilter.all,
-    ];
-    if (_primaryDataKnown &&
-        _restoredPrimaryViews == null &&
-        next.every((value) => _primaryViews[next.indexOf(value)] == value)) {
-      return;
+  void _activateView(_PondListFilter view) {
+    if (view == _PondListFilter.all) {
+      _activeTab = 0;
+    } else if (view == _PondListFilter.running) {
+      _activeTab = 1;
+    } else {
+      _primaryViews[2] = view;
+      _activeTab = 2;
     }
-    final previous = _restoredPrimaryViews ?? _primaryViews;
-    final index = next.indexOf(filter);
-    if (index >= 0) {
-      _activeTab = index;
-    } else if (previous.contains(filter)) {
-      // A default view that disappears follows its physical slot. Explicit
-      // filtered views (for example Starred or All) retain their chosen slot.
-      filter = next[_activeTab];
-    }
-    _primaryViews = next;
-    _primaryDataKnown = true;
-    _restoredPrimaryViews = null;
+    filter = view;
   }
 
   String get _primaryLayout => _primaryViews.map((view) => view.name).join(',');
@@ -255,7 +244,6 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
   @override
   void initState() {
     super.initState();
-    if (_unifiedPonds) filter = _PondListFilter.running;
     if (widget.blockId != null) {
       _blockTabs = TabController(length: _blockViews.length, vsync: this)
         ..addListener(_blockTabChanged);
@@ -270,13 +258,11 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
     final sortRevision = _sortRevision;
     String? saved;
     String? savedSort;
-    int? savedSlot;
     String? savedBlock;
     String? savedLayout;
     try {
       saved = await _listPreferences.loadFilter();
       if (_unifiedPonds) {
-        savedSlot = await _listPreferences.loadTabSlot();
         savedBlock = await _listPreferences.loadBlock();
         savedLayout = await _listPreferences.loadPrimaryLayout();
       }
@@ -297,19 +283,19 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
             _PondListFilter.values
                 .where((value) => value.name == saved)
                 .firstOrNull ??
-            (_unifiedPonds ? _PondListFilter.running : _PondListFilter.all);
+            _PondListFilter.all;
         if (_unifiedPonds) {
-          // Preferences from 1.7.87 used the fixed Running/Preparation/All row.
-          final previous = (savedLayout ?? 'running,preparation,all')
-              .split(',')
-              .map((name) => _PondListFilter.values.byName(name))
-              .toList();
-          _restoredPrimaryViews = previous;
-          final primaryIndex = previous.indexOf(filter);
-          _activeTab = primaryIndex < 0 ? savedSlot ?? 0 : primaryIndex;
-          _filterBlockId = filter == _PondListFilter.blocks ? savedBlock : null;
-          final ponds = ref.read(pondsProvider).asData?.value;
-          if (ponds != null) _syncPrimaryViews(ponds);
+          // Keep the chosen third view across visits. Legacy layouts retain
+          // the chosen filter while moving it into the new fixed slots.
+          if (savedLayout?.startsWith('all,running,') ?? false) {
+            _primaryViews[2] = _PondListFilter.values.byName(
+              savedLayout!.split(',').last,
+            );
+          }
+          _activateView(filter);
+          _filterBlockId = _primaryViews[2] == _PondListFilter.blocks
+              ? savedBlock
+              : null;
         }
       }
       if (_sortRevision == sortRevision && !widget.historyOnly) {
@@ -343,8 +329,18 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
     }
   }
 
+  bool get _fixedAllOrder => _unifiedPonds && filter == _PondListFilter.all;
+  PondListSort get _effectiveSort => _fixedAllOrder ? PondListSort.doc : sort;
+
   List<PondSummary> _sortedPonds(Iterable<PondSummary> ponds) =>
-      ponds.toList()..sort((a, b) => comparePondsForList(a, b, sort));
+      ponds.toList()..sort(
+        (a, b) => comparePondsForList(
+          a,
+          b,
+          _effectiveSort,
+          alphabeticalNames: _fixedAllOrder,
+        ),
+      );
 
   Widget _sortControl() => AquaDropdownButton<PondListSort>(
     key: const ValueKey('pond-list-sort'),
@@ -375,9 +371,8 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
     setState(() {
       filter = value;
       if (_unifiedPonds) {
-        final index = _primaryViews.indexOf(value);
-        if (index >= 0) _activeTab = index;
-        _filterBlockId = null;
+        _activateView(value);
+        if (_primaryViews[2] != _PondListFilter.blocks) _filterBlockId = null;
       }
       _filterRevision++;
     });
@@ -937,8 +932,7 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
     List<PondSummary>? ponds,
     PondOrganization? saved,
   ) => switch (view) {
-    _PondListFilter.all => 'All Ponds',
-    _PondListFilter.preparation => 'Pond Preparation',
+    _PondListFilter.all => 'All',
     _PondListFilter.blocks =>
       _selectedFilterBlock(ponds, saved)?.name ?? 'Blocks',
     _ => _pondFilterLabel(view),
@@ -1002,27 +996,16 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
         sort,
         _selectedFilterBlock(ponds, saved)?.id,
       ),
-      primaryView: _primaryViews[_activeTab],
+      primaryView: _PondListFilter.all,
+      fixedDocView: _PondListFilter.all,
       blocksView: _PondListFilter.blocks,
       choices: [
         for (final entry in [
           (_PondListFilter.starred, Icons.star_outline),
-          for (final view in [
-            _PondListFilter.all,
-            _PondListFilter.preparation,
-            _PondListFilter.ready,
-          ])
-            if (!_primaryViews.contains(view) ||
-                (!_primaryViews.contains(filter) &&
-                    view == _primaryViews[_activeTab]))
-              (
-                view,
-                switch (view) {
-                  _PondListFilter.all => Icons.water_outlined,
-                  _PondListFilter.preparation => Icons.construction_outlined,
-                  _ => Icons.check_circle_outline,
-                },
-              ),
+          (_PondListFilter.all, Icons.water_outlined),
+          (_PondListFilter.running, Icons.waves_outlined),
+          (_PondListFilter.preparation, Icons.construction_outlined),
+          (_PondListFilter.ready, Icons.check_circle_outline),
           if (blocks.isNotEmpty)
             (_PondListFilter.blocks, Icons.grid_view_outlined),
         ])
@@ -1042,12 +1025,14 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
     );
     if (result == null || !mounted) return;
     setState(() {
-      filter = result.view;
-      final primaryIndex = _primaryViews.indexOf(filter);
-      if (primaryIndex >= 0) _activeTab = primaryIndex;
+      _activateView(result.view);
       sort = result.sort;
       _sortSelected = true;
-      _filterBlockId = result.blockId;
+      if (filter == _PondListFilter.blocks) {
+        _filterBlockId = result.blockId;
+      } else if (_primaryViews[2] != _PondListFilter.blocks) {
+        _filterBlockId = null;
+      }
       _filterRevision++;
       _sortRevision++;
     });
@@ -1094,15 +1079,15 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
           tabs: [
             for (var i = 0; i < _primaryViews.length; i++)
               PondListTabData(
-                _unifiedViewName(
-                  i == _activeTab ? filter : _primaryViews[i],
-                  ponds,
-                  saved,
-                ),
+                _unifiedViewName(_primaryViews[i], ponds, saved),
                 i == _activeTab
                     ? count
                     : _unifiedViewCount(_primaryViews[i], ponds, saved),
-                unit: i == _activeTab && blockView ? 'blocks' : 'ponds',
+                unit:
+                    _primaryViews[i] == _PondListFilter.blocks &&
+                        _selectedFilterBlock(ponds, saved) == null
+                    ? 'blocks'
+                    : 'ponds',
               ),
           ],
           selected: _activeTab,
@@ -1163,7 +1148,7 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
                   smallSize: 5,
                   isLabelVisible:
                       !_primaryViews.contains(filter) ||
-                      sort != PondListSort.doc,
+                      _effectiveSort != PondListSort.doc,
                   backgroundColor: AquaColors.brand,
                   child: const Icon(Icons.tune),
                 ),
@@ -1505,16 +1490,13 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
   @override
   Widget build(BuildContext context) {
     final ponds = ref.watch(pondsProvider);
-    if (_unifiedPonds && ponds.asData != null) {
-      _syncPrimaryViews(ponds.asData!.value);
-    }
     final organization = widget.insightsOnly
         ? const AsyncData(PondOrganization.empty())
         : ref.watch(pondOrganizationProvider);
     if (widget.blockId != null) return _blockPage(ponds, organization);
     final farms = widget.historyOnly
         ? <FarmChoice>[]
-        : ref.watch(seedFarmsProvider).asData?.value ?? <FarmChoice>[];
+        : ref.watch(currentFarmChoicesProvider).asData?.value ?? <FarmChoice>[];
     final farmNames = {for (final farm in farms) farm.id: farm.name};
     final saved = organization.asData?.value;
     final ownNameMatch =
@@ -1550,7 +1532,7 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
               key: const ValueKey('your-ponds-menu'),
               tooltip: 'Pond options',
               icon: const Icon(Icons.more_vert),
-              onSelected: (action) {
+              onSelected: (action) async {
                 switch (action) {
                   case _PondListAction.addPond:
                     context.push('/farmer/add-pond');
@@ -1558,6 +1540,17 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
                     _createBlock();
                   case _PondListAction.editBlock:
                     context.push('/farmer/edit-blocks');
+                  case _PondListAction.activity:
+                    final farm = await ref.read(activeFarmProvider.future);
+                    if (!context.mounted || farm == null) return;
+                    await Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => PondActivityScreen(
+                          farmId: farm.id,
+                          farmName: farm.name,
+                        ),
+                      ),
+                    );
                 }
               },
               itemBuilder: (_) => const [
@@ -1572,6 +1565,10 @@ class _FarmerPondsScreenState extends ConsumerState<FarmerPondsScreen>
                 PopupMenuItem(
                   value: _PondListAction.editBlock,
                   child: Text('Edit Block'),
+                ),
+                PopupMenuItem(
+                  value: _PondListAction.activity,
+                  child: Text('Pond Activity'),
                 ),
               ],
             ),
@@ -2129,17 +2126,23 @@ class PondDetailScreen extends ConsumerWidget {
     final cropFeed = active
         ? ref.watch(pondCropFeedBreakdownProvider(pondId))
         : null;
-    final farms = pond?.farmId == null ? null : ref.watch(seedFarmsProvider);
+    final farms = pond?.farmId == null
+        ? null
+        : ref.watch(currentFarmChoicesProvider);
     final farmName = farms?.asData?.value
         .where((farm) => farm.id == pond!.farmId)
         .firstOrNull
         ?.name;
     final owner =
         AppConfig.demoMode ||
-        (farms?.asData?.value.any((farm) => farm.id == pond?.farmId) ?? false);
+        (farms?.asData?.value.any(
+              (farm) => farm.id == pond?.farmId && farm.isOwner,
+            ) ??
+            false);
     final sharing = active && owner
         ? ref.watch(pondCycleSharingProvider(pondId))
         : null;
+    final canStartCycle = pond != null && !active && owner;
 
     void refreshOverview() {
       ref.invalidate(pondsProvider);
@@ -2147,6 +2150,11 @@ class PondDetailScreen extends ConsumerWidget {
       ref.invalidate(pondInsightsProvider(pondId));
       ref.invalidate(pondCycleSharingProvider(pondId));
       invalidateRunningPondCycle(ref, pondId);
+    }
+
+    Future<void> startCycle() async {
+      await context.push('/farmer/quick-input/start-cycle?pond=$pondId');
+      if (context.mounted) refreshOverview();
     }
 
     final base = Theme.of(context);
@@ -2170,7 +2178,7 @@ class PondDetailScreen extends ConsumerWidget {
             style: PondOverviewStyle.text(18, weight: FontWeight.w800),
           ),
           actions: [
-            if (active && owner)
+            if (pond != null && owner)
               PopupMenuButton<String>(
                 key: const ValueKey('pond-overview-menu'),
                 tooltip: 'Pond options',
@@ -2196,18 +2204,24 @@ class PondDetailScreen extends ConsumerWidget {
                   ).push(MaterialPageRoute<bool>(builder: (_) => page));
                   if (context.mounted) refreshOverview();
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'cycle', child: Text('Edit Cycle')),
-                  PopupMenuItem(value: 'pond', child: Text('Edit Pond')),
-                  PopupMenuItem(
-                    value: 'sharing',
-                    child: Text('Viewing access'),
-                  ),
+                itemBuilder: (_) => [
+                  if (active)
+                    const PopupMenuItem(
+                      value: 'cycle',
+                      child: Text('Edit Cycle'),
+                    ),
+                  const PopupMenuItem(value: 'pond', child: Text('Edit Pond')),
+                  if (active)
+                    const PopupMenuItem(
+                      value: 'sharing',
+                      child: Text('Viewing access'),
+                    ),
                 ],
               ),
           ],
         ),
         body: SafeArea(
+          bottom: !canStartCycle,
           child: switch (ponds) {
             AsyncError() => Center(
               child: EmptyState(
@@ -2242,6 +2256,7 @@ class PondDetailScreen extends ConsumerWidget {
                       insights.value != null
                   ? PondWeightReading.fromInsights(insights.value!, pond)
                   : null,
+              insights: insights?.hasError == true ? null : insights?.value,
               growthLoading:
                   (insights?.isLoading ?? false) &&
                   !(insights?.hasValue ?? false),
@@ -2251,12 +2266,7 @@ class PondDetailScreen extends ConsumerWidget {
                       (insights?.hasValue ?? false)) ||
                   ((cropFeed?.isLoading ?? false) &&
                       (cropFeed?.hasValue ?? false)),
-              onStartCycle: () async {
-                await context.push(
-                  '/farmer/quick-input/start-cycle?pond=$pondId',
-                );
-                if (context.mounted) refreshOverview();
-              },
+              onStartCycle: startCycle,
               onDailyRecords: () async {
                 await context.push(
                   active
@@ -2283,6 +2293,9 @@ class PondDetailScreen extends ConsumerWidget {
             ),
           },
         ),
+        bottomNavigationBar: canStartCycle
+            ? PondStartCycleFooter(onStartCycle: startCycle)
+            : null,
       ),
     );
   }
@@ -2353,7 +2366,7 @@ class PondInsightsScreen extends ConsumerWidget {
     final farmName = pond?.farmId == null
         ? null
         : ref
-              .watch(seedFarmsProvider)
+              .watch(currentFarmChoicesProvider)
               .asData
               ?.value
               .where((farm) => farm.id == pond!.farmId)
@@ -2370,18 +2383,10 @@ class PondInsightsScreen extends ConsumerWidget {
       );
     }
     final cropFeed = ref.watch(pondCropFeedBreakdownProvider(pondId));
-    final totalFeedKg = cropFeed.asData?.value?.actualFeedKg;
+    final totalFeedKg = cropFeed.asData?.value?.totalKg;
     final insights = ref.watch(pondInsightsProvider(pondId));
     return PondToolPage(
       title: 'Pond Insights',
-      actions: [
-        if (insights.asData?.value case final data?)
-          IconButton(
-            tooltip: 'How calculated?',
-            onPressed: () => _explain(context, data, pond),
-            icon: const Icon(Icons.info_outline, size: 20),
-          ),
-      ],
       child: insights.when(
         skipLoadingOnRefresh: false,
         skipLoadingOnReload: false,
@@ -2468,8 +2473,7 @@ class PondInsightsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                 ],
-                // Keep the first month focused on the overview. The
-                // calculation assumptions remain in the explanation sheet.
+                // Keep the first month focused on the overview.
                 if (pond == null || pond.doc > 30)
                   Container(
                     key: const ValueKey('insights-estimate-notice'),
@@ -2653,76 +2657,14 @@ class PondInsightsScreen extends ConsumerWidget {
                     ],
                   ),
                 ],
-                TextButton.icon(
-                  onPressed: () => _explain(context, data, pond),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AquaColors.brand,
-                    minimumSize: const Size(0, 40),
-                    textStyle: PondPageDesign.label.copyWith(fontSize: 12),
-                  ),
-                  icon: const Icon(Icons.info_outline, size: 17),
-                  label: const Text('How is biomass calculated?'),
-                ),
                 const SizedBox(height: 10),
                 const PondPageSection('Growth', meta: 'From sampling'),
                 const SizedBox(height: 8),
-                PondPageCard(
-                  child: Column(
-                    children: [
-                      PondPageLine(
-                        'Daily growth',
-                        data.dailyGrowthG == null
-                            ? 'Unavailable'
-                            : '${data.dailyGrowthG!.toStringAsFixed(2)} g/day',
-                        detail: 'From last two valid samples',
-                      ),
-                      PondPageLine(
-                        'Weekly growth',
-                        data.weeklyGrowthG == null
-                            ? 'Unavailable'
-                            : '${data.weeklyGrowthG!.toStringAsFixed(2)} g/week',
-                        detail: 'Normalized from sampling interval',
-                        last: true,
-                      ),
-                    ],
-                  ),
-                ),
+                PondInsightsGrowth(data: data),
                 const SizedBox(height: 18),
                 const PondPageSection('Financials', meta: 'Recorded costs'),
                 const SizedBox(height: 8),
-                PondPageCard(
-                  child: Column(
-                    children: [
-                      PondPageLine(
-                        'Feed cost',
-                        _money(data.feedCost),
-                        detail: 'Prices saved with your records',
-                      ),
-                      PondPageLine(
-                        'Applications',
-                        _money(data.applicationCost),
-                        detail: 'Recorded amounts',
-                      ),
-                      PondPageLine(
-                        'PL, transport & other expenses',
-                        _money(data.otherExpenses),
-                        detail: 'Recorded costs',
-                      ),
-                      PondPageLine(
-                        'Total costs',
-                        _money(data.totalExpenditure),
-                        detail: 'Recorded costs',
-                        emphasize: true,
-                      ),
-                      PondPageLine(
-                        'Estimated stock value',
-                        _money(data.estimatedStockValue),
-                        detail: 'Estimate · not guaranteed revenue',
-                        last: true,
-                      ),
-                    ],
-                  ),
-                ),
+                PondInsightsFinancials(data: data),
               ],
             ),
           );
@@ -2758,88 +2700,6 @@ class PondInsightsScreen extends ConsumerWidget {
     if (data.estimatedBiomassKg! <= 0) return 'FCR needs positive biomass';
     return 'Total feed unavailable';
   }
-
-  String _money(double? value) => value == null
-      ? '—'
-      : NumberFormat.currency(
-          locale: 'en_IN',
-          symbol: '₹',
-          decimalDigits: 0,
-        ).format(value);
-
-  void _explain(
-    BuildContext context,
-    PondInsightsData data,
-    PondSummary? pond,
-  ) => showModalBottomSheet(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (c) => SafeArea(
-      child: DefaultTextStyle.merge(
-        style: PondPageDesign.value,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('How calculated?', style: PondPageDesign.title),
-              const SizedBox(height: 12),
-              Text(
-                data.estimateMethod == 'DENSITY_DOC'
-                    ? 'Through DOC 25, biomass assumes 95% survival. Density = 95% of available PL ÷ pond area in m². Estimated biomass = 95% of available PL × estimated shrimp weight ÷ 1,000. Weight uses this density and the original crop DOC.'
-                    : data.estimateMethod == 'DENSITY_FEED'
-                    ? 'Shrimp weight uses the growth model at 95%-adjusted available density and the original crop DOC. Biomass = selected daily feed ÷ feed percentage for that weight. Use today’s recorded feed first; use yesterday’s when today has no entry. Survival = estimated surviving shrimp ÷ available PL × 100.'
-                    : data.estimateMethod == 'FEED_DERIVED'
-                    ? 'This retained estimate used the recorded feed window and feed rule saved with its calculation. Its original calculation date remains visible. A new count updates it using the current protocol.'
-                    : 'Estimated biomass = selected daily feed ÷ feed percentage for the sampled shrimp weight. Use today’s recorded feed first; use yesterday’s when today has no entry. Estimated surviving shrimp = biomass × 1,000 ÷ shrimp weight. Survival compares these shrimp with the PL available in this pond. Older values stay visible with their calculation date.',
-              ),
-              if ((data.shiftedPl ?? 0) > 0) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Originally stocked: ${NumberFormat.decimalPattern('en_IN').format(data.totalStockedPl ?? 0)} PL · Available: ${NumberFormat.decimalPattern('en_IN').format(data.availablePl ?? 0)} PL · Shifted: ${NumberFormat.decimalPattern('en_IN').format(data.shiftedPl)} PL. Transfers are recorded separately from mortality.',
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                data.estimateMethod == 'DENSITY_DOC' ||
-                        data.estimateMethod == 'DENSITY_FEED'
-                    ? 'Weight estimated from density and DOC'
-                    : pond?.latestCount == null
-                    ? switch (pond?.status) {
-                        DataStatus.unstocked => 'Size data unavailable',
-                        DataStatus.countNotDue => 'Size data unavailable',
-                        DataStatus.countOptional =>
-                          'Count optional until DOC ${PondCountProtocol.requiredFromDoc}',
-                        _ => 'Current count required',
-                      }
-                    : 'Count ${pond!.latestCount!.toStringAsFixed(0)} · ${pond.countAgeDays} days ago',
-              ),
-              const SizedBox(height: 8),
-              Text(
-                data.estimateMethod == 'DENSITY_DOC'
-                    ? 'Blind feed uses available PL through DOC 25'
-                    : data.averageDailyFeedKg == null
-                    ? 'Today’s recorded feed is used first; yesterday’s is the fallback'
-                    : 'Recorded feed used · ${data.averageDailyFeedKg!.toStringAsFixed(1)} kg${data.feedDate == null ? '' : ' on ${DateFormat.yMMMd().format(data.feedDate!)}'}',
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'FCR = (previous feed + recorded cycle feed) ÷ estimated biomass.',
-              ),
-              if (data.fcrFrozen) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'FCR is kept at its last calculation${data.fcrBasisDate == null ? '' : ' on ${DateFormat.yMMMd().format(data.fcrBasisDate!)}'} until count is updated. Total Feed continues to update.',
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 String _pondInsightsLoadError(Object error) {
@@ -4360,133 +4220,149 @@ class _SettingsRow extends StatelessWidget {
 
 class TeamScreen extends ConsumerWidget {
   const TeamScreen({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => AquaPage(
-    title: 'Team & permissions',
-    eyebrow: 'Farm access',
-    actions: [
-      IconButton(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          showDragHandle: true,
-          builder: (c) => const _InviteMemberSheet(),
+
+  void invite(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => const _InviteMemberSheet(),
+  );
+
+  Future<void> remove(
+    BuildContext context,
+    WidgetRef ref,
+    String farm,
+    Map member,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${member['name']}?'),
+        content: const Text(
+          'Their access to this farm will end. Memberships in other farms stay.',
         ),
-        icon: const Icon(Icons.person_add_alt),
-        tooltip: 'Invite member',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
       ),
-    ],
-    child: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const AttentionCard(
-          title: 'Privacy by default',
-          detail:
-              'Managers can record operations, but financial dashboards and buyer data stay hidden unless the owner explicitly grants access.',
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await Supabase.instance.client.rpc(
+        'remove_farm_team_member',
+        params: {'p_farm': farm, 'p_member': member['id']},
+      );
+      ref.invalidate(farmTeamProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(farmWorkspaceError(error))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final farm = ref.watch(activeFarmProvider).asData?.value;
+    final team = ref.watch(farmTeamProvider);
+    final owner = farm?.isOwner == true && team.asData?.value['owner'] == true;
+    return AquaPage(
+      title: 'Team & permissions',
+      actions: [
+        if (owner)
+          IconButton(
+            onPressed: () => invite(context),
+            icon: const Icon(Icons.person_add_alt),
+            tooltip: 'Invite member',
+          ),
+      ],
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (farm != null)
+            Text(farm.name, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          const Text(
+            'Roles and access apply only to this farm. An invitation to another farm is separate.',
+          ),
+          const SizedBox(height: 20),
+          team.when(
+            loading: () => const LinearProgressIndicator(),
+            error: (error, _) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Invite managers and workers securely',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  farmWorkspaceError(error),
+                  style: const TextStyle(color: AquaColors.danger),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'Invitation codes expire after 7 days and only work for the mobile number selected by the owner.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 14),
-                FilledButton.tonalIcon(
-                  onPressed: () => showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    showDragHandle: true,
-                    builder: (c) => const _InviteMemberSheet(),
-                  ),
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('Create invitation'),
+                TextButton(
+                  onPressed: () => ref.invalidate(farmTeamProvider),
+                  child: const Text('Try again'),
                 ),
               ],
             ),
-          ),
-        ),
-        const SectionTitle('Access model'),
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
+            data: (data) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _TeamRow('Owner', 'All ponds', 'Financials + market'),
-                _TeamRow(
-                  'Manager',
-                  'Assigned/all ponds',
-                  'Operations by default',
-                ),
-                _TeamRow('Worker', 'Assigned ponds', 'Entry only', last: true),
+                for (final member in data['members'] as List? ?? [])
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.person_outline),
+                    title: Text(member['name'] as String),
+                    subtitle: Text(
+                      '${(member['role'] as String).toLowerCase()} · ${member['permission'] == 'READ' ? 'View only' : 'Can record operations'}',
+                    ),
+                    trailing: owner && member['id'] != null
+                        ? IconButton(
+                            tooltip: 'Remove member',
+                            icon: const Icon(Icons.person_remove_outlined),
+                            onPressed: () =>
+                                remove(context, ref, farm!.id, member as Map),
+                          )
+                        : null,
+                  ),
+                if (owner) ...[
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => invite(context),
+                    icon: const Icon(Icons.group_add_outlined),
+                    label: const Text('Invite manager or worker'),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Invitation codes expire after 7 days and require the invited mobile number.',
+                  ),
+                  if ((data['invitations'] as List? ?? []).isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    Text(
+                      'Pending invitations',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    for (final invitation in data['invitations'] as List)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(invitation['mobile'] as String),
+                        subtitle: Text(
+                          (invitation['role'] as String).toLowerCase(),
+                        ),
+                      ),
+                  ],
+                ],
               ],
             ),
           ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _TeamRow extends StatelessWidget {
-  const _TeamRow(this.name, this.detail, this.permission, {this.last = false});
-  final String name, detail, permission;
-  final bool last;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 15),
-    decoration: BoxDecoration(
-      border: Border(
-        bottom: last
-            ? BorderSide.none
-            : const BorderSide(color: AquaColors.line),
+        ],
       ),
-    ),
-    child: Row(
-      children: [
-        CircleAvatar(
-          backgroundColor: AquaColors.brandSoft,
-          child: Text(
-            name[0],
-            style: const TextStyle(
-              color: AquaColors.brand,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text(detail, style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ),
-        Flexible(
-          child: Text(
-            permission,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AquaColors.muted,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 class _InviteMemberSheet extends ConsumerStatefulWidget {
@@ -4498,7 +4374,8 @@ class _InviteMemberSheet extends ConsumerStatefulWidget {
 class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet>
     with SessionDraftMixin<_InviteMemberSheet> {
   @override
-  String get sessionDraftKey => 'farm/invitation';
+  String get sessionDraftKey =>
+      'farm/invitation/${ref.read(activeFarmProvider).asData?.value?.id}';
   @override
   Map<String, TextEditingController> get sessionDraftControllers => {
     'mobile': mobile,
@@ -4506,6 +4383,22 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet>
   @override
   List<SessionDraftValue> get sessionDraftBindings => [
     SessionDraftValue<String>('role', () => role, (value) => role = value),
+    SessionDraftValue<String>(
+      'permission',
+      () => permission,
+      (value) => permission = value,
+    ),
+    SessionDraftValue<bool>(
+      'allPonds',
+      () => allPonds,
+      (value) => allPonds = value,
+    ),
+    SessionDraftValue<List<String>>('ponds', () => assignedPonds.toList(), (
+      value,
+    ) {
+      assignedPonds.clear();
+      assignedPonds.addAll(value);
+    }),
     SessionDraftValue<bool>(
       'financials',
       () => financials,
@@ -4514,11 +4407,23 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet>
     SessionDraftValue<bool>('market', () => market, (value) => market = value),
   ];
 
+  @override
+  void dispose() {
+    mobile.dispose();
+    super.dispose();
+  }
+
   final mobile = TextEditingController();
-  String role = 'MANAGER';
+  String role = 'MANAGER', permission = 'WRITE';
+  bool allPonds = true;
+  final assignedPonds = <String>{};
   bool financials = false, market = false, busy = false;
   String? code, error;
   Future<void> create() async {
+    if (!allPonds && assignedPonds.isEmpty) {
+      setState(() => error = 'Choose at least one pond or allow all ponds.');
+      return;
+    }
     setState(() => busy = true);
     try {
       final c = await submitSessionDraft(
@@ -4527,11 +4432,14 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet>
             .createFarmInvitation(
               mobile: mobile.text.trim(),
               role: role,
+              permissionLevel: permission,
+              pondIds: allPonds ? const [] : assignedPonds.toList(),
               canViewFinancials: financials,
               canViewMarket: market,
             ),
       );
       clearSessionDraft();
+      ref.invalidate(farmTeamProvider);
       if (mounted) setState(() => code = c);
     } catch (e) {
       if (mounted) {
@@ -4550,103 +4458,163 @@ class _InviteMemberSheetState extends ConsumerState<_InviteMemberSheet>
       20,
       MediaQuery.viewInsetsOf(context).bottom + 24,
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          code == null ? 'Invite team member' : 'Invitation ready',
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
-        const SizedBox(height: 8),
-        if (code != null) ...[
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AquaColors.successSoft,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                const Text(
-                  'Share this code with the invited person',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  code!,
-                  style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 2,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'They must sign in with the invited mobile number. Code expires in 7 days.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AquaColors.muted, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        ] else ...[
-          TextField(
-            style: FormControlDesign.value,
-            controller: mobile,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Member mobile number',
-              hintText: '+91 98765 43210',
-            ),
-          ),
-          const SizedBox(height: 12),
-          AquaDropdownFormField<String>(
-            initialValue: role,
-            decoration: const InputDecoration(labelText: 'Role'),
-            items: const [
-              DropdownMenuItem(value: 'MANAGER', child: Text('Manager')),
-              DropdownMenuItem(value: 'WORKER', child: Text('Worker')),
-            ],
-            onChanged: (v) => setState(() => role = v ?? role),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            code == null ? 'Invite team member' : 'Invitation ready',
+            style: Theme.of(context).textTheme.headlineMedium,
           ),
           const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Can view farm financials'),
-            subtitle: const Text('Off by default'),
-            value: financials,
-            onChanged: (v) => setState(() => financials = v),
+          Text(
+            ref.watch(activeFarmProvider).asData?.value?.name ?? 'Your farm',
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Can use buyer marketplace'),
-            subtitle: const Text('Off by default'),
-            value: market,
-            onChanged: (v) => setState(() => market = v),
-          ),
-          if (error != null)
-            Text(
-              error!,
-              style: const TextStyle(
-                color: AquaColors.danger,
-                fontWeight: FontWeight.w700,
+          const SizedBox(height: 12),
+          if (code != null) ...[
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AquaColors.successSoft,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  const Text(
+                    'Share this code with the invited person',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    code!,
+                    style: const TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'They must sign in with the invited mobile number. Code expires in 7 days.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AquaColors.muted, fontSize: 12),
+                  ),
+                ],
               ),
             ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: busy ? null : create,
-            child: Text(busy ? 'Creating…' : 'Create 7-day invitation'),
-          ),
+          ] else ...[
+            TextField(
+              style: FormControlDesign.value,
+              controller: mobile,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Member mobile number',
+                hintText: '+91 98765 43210',
+              ),
+            ),
+            const SizedBox(height: 12),
+            AquaDropdownFormField<String>(
+              initialValue: role,
+              decoration: const InputDecoration(labelText: 'Role'),
+              items: const [
+                DropdownMenuItem(value: 'MANAGER', child: Text('Manager')),
+                DropdownMenuItem(value: 'WORKER', child: Text('Worker')),
+              ],
+              onChanged: (v) => setState(() => role = v ?? role),
+            ),
+            const SizedBox(height: 12),
+            AquaDropdownFormField<String>(
+              initialValue: permission,
+              decoration: const InputDecoration(labelText: 'Pond access'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'WRITE',
+                  child: Text('Can record operations'),
+                ),
+                DropdownMenuItem(value: 'READ', child: Text('View only')),
+              ],
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => permission = value ?? permission),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Access all ponds in this farm'),
+              value: allPonds,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => allPonds = value),
+            ),
+            if (!allPonds)
+              ref
+                  .watch(quickPondsProvider)
+                  .when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (_, _) => TextButton(
+                      onPressed: () => ref.invalidate(quickPondsProvider),
+                      child: const Text('Retry loading ponds'),
+                    ),
+                    data: (ponds) => Column(
+                      children: [
+                        for (final pond in ponds.where((pond) => !pond.closed))
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(pond.name),
+                            value: assignedPonds.contains(pond.id),
+                            onChanged: busy
+                                ? null
+                                : (checked) => setState(() {
+                                    checked == true
+                                        ? assignedPonds.add(pond.id)
+                                        : assignedPonds.remove(pond.id);
+                                  }),
+                          ),
+                        if (ponds.isEmpty)
+                          const Text(
+                            'Add ponds before inviting someone to selected ponds.',
+                          ),
+                      ],
+                    ),
+                  ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Can view farm financials'),
+              subtitle: const Text('Off by default'),
+              value: financials,
+              onChanged: (v) => setState(() => financials = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Can use buyer marketplace'),
+              subtitle: const Text('Off by default'),
+              value: market,
+              onChanged: (v) => setState(() => market = v),
+            ),
+            if (error != null)
+              Text(
+                error!,
+                style: const TextStyle(
+                  color: AquaColors.danger,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy ? null : create,
+              child: Text(busy ? 'Creating…' : 'Create 7-day invitation'),
+            ),
+          ],
+          if (code != null) ...[
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
         ],
-        if (code != null) ...[
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Done'),
-          ),
-        ],
-      ],
+      ),
     ),
   );
 }

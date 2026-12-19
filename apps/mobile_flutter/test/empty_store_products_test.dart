@@ -91,14 +91,9 @@ void main() {
           t.widget<InventoryScreen>(find.byType(InventoryScreen)).initialFarmId,
           testRecordPond().farmId,
         );
-        expect(
-          t
-              .state<FormFieldState<String>>(
-                find.byType(AquaDropdownFormField<String>).first,
-              )
-              .value,
-          testRecordPond().farmId,
-        );
+        // The farm is selected globally in Farm Settings; this screen cannot switch it.
+        expect(find.byType(AquaDropdownFormField<String>), findsNothing);
+        expect(find.text('Pond farm'), findsWidgets);
         await repo.purchase(
           feed
               ? recordFeedPurchase()

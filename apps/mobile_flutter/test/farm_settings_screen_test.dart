@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:aqualedger_mobile/app/theme.dart';
 import 'package:aqualedger_mobile/core/data/inventory_repository.dart';
+import 'package:aqualedger_mobile/core/data/farm_workspace.dart';
 import 'package:aqualedger_mobile/core/data/seed_repository.dart';
 import 'package:aqualedger_mobile/core/data/session_drafts.dart';
 import 'package:aqualedger_mobile/features/farmer/farm_settings_screen.dart';
@@ -28,6 +29,7 @@ class _Reset extends FarmResetRepository {
   final farms = <String>[];
   Future<String> Function()? performReset;
   bool previewFails = false;
+  void Function(String, FarmChoice)? onReset;
   @override
   Future<FarmResetPreview> preview(FarmChoice farm) async {
     if (previewFails) {
@@ -52,7 +54,11 @@ class _Reset extends FarmResetRepository {
   }) async {
     requests.add(request);
     farms.add(farm.id);
-    return performReset == null ? 'fresh-farm' : await performReset!();
+    final replacement = performReset == null
+        ? 'fresh-farm'
+        : await performReset!();
+    onReset?.call(replacement, farm);
+    return replacement;
   }
 }
 
@@ -95,9 +101,14 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
+    final farmValues = List<FarmChoice>.of(farms);
+    reset.onReset = (id, old) {
+      farmValues.removeWhere((farm) => farm.id == old.id);
+      farmValues.add(FarmChoice(id, old.name));
+    };
     container = ProviderContainer(
       overrides: [
-        seedRepositoryProvider.overrideWithValue(_Farms(farms)),
+        seedRepositoryProvider.overrideWithValue(_Farms(farmValues)),
         farmResetRepositoryProvider.overrideWithValue(reset),
       ],
     );
@@ -260,26 +271,40 @@ void main() {
   });
 
   testWidgets(
-    'switching farms clears confirmation and targets only the selected farm',
+    'reset targets the active farm and farm switching stays in Farm Settings',
     (t) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('bluetrace.active-farm.v1:demo', 'other');
       await pump(t, farms: [farm, const FarmChoice('other', 'Other Farm')]);
-      await enterName(t);
-      await t.ensureVisible(find.byType(DropdownButtonFormField<String>));
-      await t.pumpAndSettle();
-      await t.tap(find.byType(DropdownButtonFormField<String>));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Other Farm').last);
-      await t.pumpAndSettle();
-      expect(t.widget<TextField>(name).controller!.text, isEmpty);
-      expect(t.widget<FilledButton>(action).onPressed, isNull);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       await enterName(t, 'Other Farm');
       await openConfirmation(t);
       await t.tap(confirm);
       await t.pumpAndSettle();
       expect(reset.farms, ['other']);
+      expect(container.read(activeFarmProvider).value?.id, 'fresh-farm');
+      expect(find.text('Fresh farm home'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('a reset response cannot replace a newer farm selection', (
+    t,
+  ) async {
+    final pending = Completer<String>();
+    reset.performReset = () => pending.future;
+    await pump(t, farms: [farm, const FarmChoice('other', 'Other Farm')]);
+    await enterName(t);
+    await openConfirmation(t);
+    await t.tap(confirm);
+    await t.pump();
+    await container.read(activeFarmProvider.notifier).select('other');
+    pending.complete('fresh-farm');
+    await t.pumpAndSettle();
+    expect(reset.farms, [farm.id]);
+    expect(container.read(activeFarmProvider).value?.id, 'other');
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('unavailable preview offers retry and never enables reset', (
     t,

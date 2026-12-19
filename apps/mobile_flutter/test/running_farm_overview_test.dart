@@ -107,6 +107,69 @@ SupabaseClient _client(Future<http.Response> Function(http.Request) respond) {
 
 void main() {
   group('running farm aggregation', () {
+    test('an uncounted DOC 0 pond does not hide a valued DOC 47 pond', () {
+      final prices = [_price(100, 280)];
+      final valued = _input('doc-47', count: 100);
+      final opening = _input('doc-0', count: null, biomass: 2);
+      final partial = FarmOverviewTotals.fromInputs([
+        valued,
+        opening,
+      ], prices: prices);
+      expect(partial.runningValueRupees, 28000);
+      expect(partial.valuedPondCount, 1);
+      expect(partial.pondCount, 2);
+      expect(partial.biomassKg, 102);
+      expect(partial.feedKg, 20);
+      expect(partial.survivalPercent, 80);
+
+      final complete = FarmOverviewTotals.fromInputs([
+        valued,
+        _input('doc-0', count: 100, biomass: 2),
+      ], prices: prices);
+      expect(complete.runningValueRupees, 28560);
+      expect(complete.valuedPondCount, 2);
+    });
+
+    test('unavailable valuation inputs only omit their own pond', () {
+      for (final unavailable in [
+        _input('missing-biomass', count: 100, biomass: null),
+        _input('missing-price', count: 80),
+        _input('restricted', count: 100, canViewValue: false),
+        _input('invalid-count', count: double.nan),
+        _input('out-of-range', count: 250),
+      ]) {
+        for (final ponds in [
+          [_input('valued', count: 100), unavailable],
+          [unavailable, _input('valued', count: 100)],
+        ]) {
+          final totals = FarmOverviewTotals.fromInputs(
+            ponds,
+            prices: [_price(100, 280)],
+          );
+          expect(totals.runningValueRupees, 28000);
+          expect(totals.valuedPondCount, 1);
+          expect(totals.pondCount, 2);
+        }
+      }
+    });
+
+    test('a valid zero valuation remains known in a partial total', () {
+      final totals = FarmOverviewTotals.fromInputs(
+        [_input('valued', count: 100), _input('uncounted', count: null)],
+        prices: [_price(100, 0)],
+      );
+      expect(totals.runningValueRupees, 0);
+      expect(totals.valuedPondCount, 1);
+    });
+
+    test('an overflowing sum never becomes a truncated partial total', () {
+      final totals = FarmOverviewTotals.fromInputs(
+        [_input('large-a', biomass: 1e12), _input('large-b', biomass: 1e12)],
+        prices: [_price(50, 60)],
+      );
+      expect(totals.runningValueRupees, isNull);
+    });
+
     test(
       'five count-eligible ponds supply value; all ten supply other cards',
       () {

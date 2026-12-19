@@ -1,0 +1,734 @@
+{
+  "description": "Schema definitions and effective API permissions only, from the supplied 18 December 2026 read-only reports. Contains no business records or account identifiers.",
+  "expected_summary": {
+    "enums": {
+      "checked": 15,
+      "current": 15,
+      "missing": 0,
+      "different": 0
+    },
+    "tables": {
+      "checked": 89,
+      "current": 78,
+      "missing": 0,
+      "different": 11
+    },
+    "indexes": {
+      "checked": 89,
+      "current": 89,
+      "missing": 0,
+      "different": 0
+    },
+    "policies": {
+      "checked": 69,
+      "current": 65,
+      "missing": 0,
+      "different": 4
+    },
+    "triggers": {
+      "checked": 57,
+      "current": 49,
+      "missing": 1,
+      "different": 7
+    },
+    "functions": {
+      "checked": 311,
+      "current": 279,
+      "missing": 9,
+      "different": 23
+    },
+    "constraints": {
+      "checked": 89,
+      "current": 81,
+      "missing": 0,
+      "different": 8
+    }
+  },
+  "expected_features": {
+    "Saved Report filters": "NEEDS_REVIEW",
+    "Pond identity protection": "CURRENT",
+    "Pond Activity reset repair": "CURRENT",
+    "Store purchase-date safeguards": "NEEDS_REVIEW",
+    "Pond access and data validation": "NEEDS_REVIEW",
+    "Application recording timestamps": "NEEDS_REVIEW"
+  },
+  "expected_differences": [
+    {
+      "name": "count_samples",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "farmer_report_selections",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "inventory_products",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "manual_expenses",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "pond_application_entries",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "pond_harvest_records",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "pond_vibrio_reports",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "pond_water_reports",
+      "status": "DIFFERENT",
+      "section": "constraints"
+    },
+    {
+      "name": "allocate_seed_to_pond(p_agreement_id uuid, p_pond_id uuid, p_quantity bigint)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "can_access_pond(p_pond uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "can_view_marketplace()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "can_view_pond_financials(p_pond uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "can_write_pond(p_pond uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "claim_farm_invitation(p_invite_code text)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "close_pond_cycle(p_pond_id uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "confirm_seed_agreement(p_agreement_id uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "create_farm_invitation(p_farm_id uuid, p_mobile text, p_role member_role, p_pond_ids uuid[], p_permission_level text, p_can_view_financials boolean, p_can_view_market boolean)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "guard_store_purchase_usage_date()",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "handle_new_auth_user()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "has_app_data_access()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "is_approved_buyer(p_id uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "is_farm_member(p_farm uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "is_platform_admin()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "keep_record_pond()",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "moderate_review(p_review_id uuid, p_status review_status)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "recalculate_pond_metrics(p_pond uuid)",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "record_pond_stocking(p_pond_id uuid, p_agreement_id uuid, p_supplier text, p_species species, p_purchased bigint, p_bonus bigint, p_stocking_date date, p_request_key uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "redate_inventory_usage(p_usage uuid, p_day date)",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "refresh_biomass_after_count_change()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "refresh_biomass_after_feed_change()",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "resize_inventory_usage(p_usage uuid, p_quantity numeric)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "save_farmer_report_selection_with_filters(p_farm uuid, p_name text, p_cycle_ids uuid[], p_filters jsonb, p_id uuid)",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "set_initial_user_type(p_type user_type)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "set_pond_application_recorded_at()",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "start_quick_cycle(p_pond_id uuid)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "store_receipt_purchase_date(p_receipt uuid)",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "submit_review(p_subject_type review_subject_type, p_subject_id uuid, p_source_transaction_type text, p_source_transaction_id uuid, p_rating integer, p_review_text text, p_dimensions jsonb)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "update_platform_settings(p_max_count_age_days integer, p_feed_average_days integer, p_feature_flags jsonb)",
+      "status": "DIFFERENT",
+      "section": "functions"
+    },
+    {
+      "name": "validate_farm_pond_assignment()",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "validate_farm_timezone()",
+      "status": "MISSING",
+      "section": "functions"
+    },
+    {
+      "name": "public.count_samples",
+      "status": "DIFFERENT",
+      "section": "policies"
+    },
+    {
+      "name": "public.pond_application_entries",
+      "status": "DIFFERENT",
+      "section": "policies"
+    },
+    {
+      "name": "public.pond_feed_day_details",
+      "status": "DIFFERENT",
+      "section": "policies"
+    },
+    {
+      "name": "public.ponds",
+      "status": "DIFFERENT",
+      "section": "policies"
+    },
+    {
+      "name": "count_samples",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "farm_member_pond_access",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "farm_members",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "farmer_report_selections",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "farms",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "growth_benchmark_days",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "growth_benchmarks",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "pond_application_entries",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "pond_feed_day_details",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "pond_growth_observations",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "ponds",
+      "status": "DIFFERENT",
+      "section": "tables"
+    },
+    {
+      "name": "public.count_samples",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.farm_member_pond_access",
+      "status": "MISSING",
+      "section": "triggers"
+    },
+    {
+      "name": "public.farms",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.inventory_allocations",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.inventory_receipts",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.inventory_usage",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.pond_application_entries",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    },
+    {
+      "name": "public.pond_feed_day_details",
+      "status": "DIFFERENT",
+      "section": "triggers"
+    }
+  ],
+  "public_execute_functions": [
+    "allocate_seed_to_pond(p_agreement_id uuid, p_pond_id uuid, p_quantity bigint)",
+    "can_view_marketplace()",
+    "confirm_seed_agreement(p_agreement_id uuid)",
+    "create_farm_invitation(p_farm_id uuid, p_mobile text, p_role member_role, p_pond_ids uuid[], p_permission_level text, p_can_view_financials boolean, p_can_view_market boolean)",
+    "handle_new_auth_user()",
+    "is_approved_buyer(p_id uuid)",
+    "is_platform_admin()",
+    "moderate_review(p_review_id uuid, p_status review_status)",
+    "refresh_biomass_after_count_change()",
+    "refresh_biomass_after_feed_change()",
+    "set_initial_user_type(p_type user_type)",
+    "submit_review(p_subject_type review_subject_type, p_subject_id uuid, p_source_transaction_type text, p_source_transaction_id uuid, p_rating integer, p_review_text text, p_dimensions jsonb)",
+    "update_platform_settings(p_max_count_age_days integer, p_feed_average_days integer, p_feature_flags jsonb)"
+  ],
+  "table_permissions": [
+    {
+      "role": "anon",
+      "table_name": "count_samples",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "count_samples",
+      "table_privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "farm_member_pond_access",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "farm_member_pond_access",
+      "table_privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "farm_members",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "farm_members",
+      "table_privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "farmer_report_selections",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "farmer_report_selections",
+      "table_privileges": [
+        "SELECT"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "farms",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "farms",
+      "table_privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "growth_benchmark_days",
+      "table_privileges": [
+        "REFERENCES",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "growth_benchmark_days",
+      "table_privileges": [
+        "REFERENCES",
+        "SELECT",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "growth_benchmarks",
+      "table_privileges": [
+        "REFERENCES",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "growth_benchmarks",
+      "table_privileges": [
+        "REFERENCES",
+        "SELECT",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "pond_application_entries",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "pond_application_entries",
+      "table_privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "pond_feed_day_details",
+      "table_privileges": [
+        "REFERENCES",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "pond_feed_day_details",
+      "table_privileges": [
+        "INSERT",
+        "REFERENCES",
+        "SELECT",
+        "TRIGGER",
+        "TRUNCATE",
+        "UPDATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "pond_growth_observations",
+      "table_privileges": [
+        "REFERENCES",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "pond_growth_observations",
+      "table_privileges": [
+        "REFERENCES",
+        "SELECT",
+        "TRIGGER",
+        "TRUNCATE"
+      ],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "anon",
+      "table_name": "ponds",
+      "table_privileges": [],
+      "column_only_privileges": {}
+    },
+    {
+      "role": "authenticated",
+      "table_name": "ponds",
+      "table_privileges": [
+        "INSERT",
+        "SELECT"
+      ],
+      "column_only_privileges": {
+        "UPDATE": [
+          "area",
+          "area_square_meters",
+          "area_unit",
+          "boundary_geojson",
+          "centroid_latitude",
+          "centroid_longitude",
+          "location_created_at",
+          "location_updated_at",
+          "map_boundary_geojson",
+          "name",
+          "notes",
+          "pin_latitude",
+          "pin_longitude"
+        ]
+      }
+    }
+  ],
+  "policies": [
+    {
+      "cmd": "INSERT",
+      "qual": null,
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "count_samples",
+      "permissive": "PERMISSIVE",
+      "policyname": "counts_member_insert",
+      "with_check": "(can_write_pond(pond_id) AND (entered_by = auth.uid()))"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(can_access_pond(pond_id) OR is_platform_admin())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "count_samples",
+      "permissive": "PERMISSIVE",
+      "policyname": "counts_member_select",
+      "with_check": null
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "can_write_pond(pond_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "count_samples",
+      "permissive": "PERMISSIVE",
+      "policyname": "counts_member_update",
+      "with_check": null
+    },
+    {
+      "cmd": "INSERT",
+      "qual": null,
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_application_entries",
+      "permissive": "PERMISSIVE",
+      "policyname": "apps_member_insert",
+      "with_check": "(can_write_pond(pond_id) AND (entered_by = auth.uid()))"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(can_access_pond(pond_id) OR is_platform_admin())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_application_entries",
+      "permissive": "PERMISSIVE",
+      "policyname": "apps_member_select",
+      "with_check": null
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "can_write_pond(pond_id)",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_application_entries",
+      "permissive": "PERMISSIVE",
+      "policyname": "apps_member_update",
+      "with_check": null
+    },
+    {
+      "cmd": "INSERT",
+      "qual": null,
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_feed_day_details",
+      "permissive": "PERMISSIVE",
+      "policyname": "feed_day_insert",
+      "with_check": "(can_write_pond(pond_id) AND (entered_by = auth.uid()))"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(can_access_pond(pond_id) OR is_platform_admin())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_feed_day_details",
+      "permissive": "PERMISSIVE",
+      "policyname": "feed_day_read",
+      "with_check": null
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "(can_write_pond(pond_id) AND (entered_by = auth.uid()))",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "pond_feed_day_details",
+      "permissive": "PERMISSIVE",
+      "policyname": "feed_day_update",
+      "with_check": "(can_write_pond(pond_id) AND (entered_by = auth.uid()))"
+    },
+    {
+      "cmd": "SELECT",
+      "qual": "(can_access_pond(id) OR is_platform_admin())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "ponds",
+      "permissive": "PERMISSIVE",
+      "policyname": "ponds_member_select",
+      "with_check": null
+    },
+    {
+      "cmd": "UPDATE",
+      "qual": "(can_write_pond(id) OR is_platform_admin())",
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "ponds",
+      "permissive": "PERMISSIVE",
+      "policyname": "ponds_member_update",
+      "with_check": null
+    },
+    {
+      "cmd": "INSERT",
+      "qual": null,
+      "roles": [
+        "authenticated"
+      ],
+      "tablename": "ponds",
+      "permissive": "PERMISSIVE",
+      "policyname": "ponds_owner_insert",
+      "with_check": "((EXISTS ( SELECT 1\n   FROM farms f\n  WHERE ((f.id = ponds.farm_id) AND (f.owner_user_id = auth.uid())))) OR is_platform_admin())"
+    }
+  ]
+}

@@ -1,6 +1,9 @@
 import 'session_provider.dart';
+import 'farm_workspace.dart';
 import 'dart:async';
 import 'dart:convert';
+
+import '../domain/crop_feed_accounting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,6 +24,7 @@ import 'app_repository.dart';
 import 'seed_repository.dart';
 import 'store_pl_repository.dart';
 import 'pond_preparation_repository.dart';
+import 'demo_nursery_commit.dart';
 
 const waterReportOptionalReadingKeys = {
   'potassium',
@@ -32,7 +36,10 @@ const waterReportOptionalReadingKeys = {
 
 final quickInputRepositoryProvider = Provider((ref) {
   ref.watch(authUserIdProvider);
-  return QuickInputRepository(storePl: ref.watch(storePlRepositoryProvider));
+  return QuickInputRepository(
+    farm: ref.watch(activeFarmProvider.future),
+    storePl: ref.watch(storePlRepositoryProvider),
+  );
 });
 final quickPondsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(quickInputRepositoryProvider).ponds(),
@@ -130,12 +137,14 @@ class QuickInputRepository {
   QuickInputRepository({
     bool? demo,
     this.client,
+    this.farm,
     this.inventoryWrite = false,
     this.storePl,
     DateTime Function()? today,
   }) : demo = demo ?? AppConfig.demoMode,
        _today = today ?? storePlToday;
   final bool demo;
+  final Future<FarmChoice?>? farm;
   final bool inventoryWrite;
   final SupabaseClient? client;
   final StorePlRepository? storePl;
@@ -173,30 +182,42 @@ class QuickInputRepository {
   }
 
   Future<List<QuickPond>> ponds() async {
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return [];
+    if (demo) await DemoNurseryCommit.recover();
     final preparations = await PondPreparationRepository(
       demo: demo,
       client: client,
     ).summaries();
     if (!demo) {
-      final rows = await db
+      var query = db
           .from('ponds')
           .select(
             'id,name,farm_id,farms(name),species,status,stocking_date,closed_at,culture_origin_date,nursery_effective_date,purchased_pl,bonus_pl,check_tray_count,planned_total_seed,planned_stocking_date,hatchery_name,batch_month,area_square_meters',
-          )
-          .order('name');
+          );
+      if (selected != null) query = query.eq('farm_id', selected.id);
+      final rows = await query.order('name');
       return rows
           .map((row) => QuickPond({...row, ...?preparations[row['id']]}))
           .toList();
     }
     final prefs = await SharedPreferences.getInstance();
     return (await _read(pondsKey))
+        .where(
+          (row) =>
+              selected == null ||
+              (row['farm_id'] ?? 'demo-farm') == selected.id,
+        )
         .map(
           (row) => QuickPond({
             ...row,
             ...?preparations[row['id']],
             'farm_id': row['farm_id'] ?? 'demo-farm',
             'farms': {
-              'name': prefs.getString('aqualedger.demo.farm.v1') ?? 'Your farm',
+              'name':
+                  selected?.name ??
+                  prefs.getString('aqualedger.demo.farm.v1') ??
+                  'Your farm',
             },
           }),
         )
@@ -267,6 +288,7 @@ class QuickInputRepository {
     PondBoundary? boundary,
     PondBoundary? mapBoundary,
     PondLocation? location,
+    String? locationText,
     double? area,
     String areaUnit = 'acre',
     double? depth,
@@ -274,6 +296,13 @@ class QuickInputRepository {
     double? totalPlPriceRupees,
     double? transportationOtherExpensesRupees,
   }) async {
+    final trimmedLocation = locationText?.trim();
+    if (trimmedLocation != null && trimmedLocation.length > 160) {
+      throw const FormatException('Location must be 160 characters or fewer.');
+    }
+    final savedLocation = trimmedLocation == null || trimmedLocation.isEmpty
+        ? null
+        : trimmedLocation;
     final enteredArea = area == null
         ? null
         : PondMeasurements.parseArea(area.toString());
@@ -331,6 +360,7 @@ class QuickInputRepository {
       'planned_total_seed': totalSeed,
       'planned_stocking_date': date == null ? null : seedDate(date),
       'hatchery_name': hatchery?.trim(),
+      'location_text': ?savedLocation,
       if (boundary != null) 'boundary_geojson': boundary.toGeoJson(),
       if (mapBoundary != null) 'map_boundary_geojson': mapBoundary.toGeoJson(),
       if (location != null) ...location.fields,
@@ -350,11 +380,12 @@ class QuickInputRepository {
       final existing = await db
           .from('ponds')
           .select(
-            mapBoundary != null
-                ? 'id,map_boundary_geojson'
-                : location == null
-                ? 'id'
-                : 'id,pin_latitude,pin_longitude',
+            [
+              'id',
+              if (savedLocation != null) 'location_text',
+              if (mapBoundary != null) 'map_boundary_geojson',
+              if (location != null) ...['pin_latitude', 'pin_longitude'],
+            ].join(','),
           )
           .eq('id', id)
           .maybeSingle();
@@ -365,17 +396,18 @@ class QuickInputRepository {
             .eq('farm_id', farmId);
         if (farmPonds.any(
           (pond) =>
-              pond['status'] != 'CLOSED' &&
               (pond['name'] as String).trim().toLowerCase() ==
-                  name.trim().toLowerCase(),
+              name.trim().toLowerCase(),
         )) {
           throw const FormatException(
-            'A pond with this name already exists in this farm. Choose a different pond name.',
+            'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
           );
         }
         try {
           await db.rpc(
-            mapBoundary != null
+            savedLocation != null
+                ? 'create_pond_with_location_text'
+                : mapBoundary != null
                 ? 'create_pond_with_boundary_location'
                 : location == null
                 ? 'create_pond_with_initial_costs'
@@ -395,11 +427,18 @@ class QuickInputRepository {
           }
           if (error.code == '23505') {
             throw const FormatException(
-              'A pond with this name already exists in this farm. Choose a different pond name.',
+              'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
             );
           }
           rethrow;
         }
+      }
+      if (existing != null &&
+          savedLocation != null &&
+          (existing['location_text'] as String?)?.trim() != savedLocation) {
+        throw const FormatException(
+          'This pond was already saved with another location. Open Edit Pond to change its location.',
+        );
       }
       if (existing != null &&
           mapBoundary != null &&
@@ -422,11 +461,11 @@ class QuickInputRepository {
     if (rows.any(
       (row) =>
           row['farm_id'] == farmId &&
-          row['status'] != 'CLOSED' &&
-          (row['name'] as String).toLowerCase() == name.trim().toLowerCase(),
+          (row['name'] as String).trim().toLowerCase() ==
+              name.trim().toLowerCase(),
     )) {
       throw const FormatException(
-        'A pond with this name already exists in this farm. Choose a different pond name.',
+        'A pond with this name already exists in this farm. Open the existing pond, or choose a different name.',
       );
     }
     rows.add({
@@ -827,12 +866,44 @@ class QuickInputRepository {
     }
   }
 
+  Future<String> currentFeedCropId(String pondId) async {
+    if (demo) {
+      final pond = (await _read(
+        pondsKey,
+      )).firstWhere((row) => row['id'] == pondId);
+      final cycle = (await _read(cyclesKey))
+          .where(
+            (row) =>
+                row['pond_id'] == pondId &&
+                row['closed_at'] == null &&
+                row['stocking_date'] == pond['stocking_date'],
+          )
+          .lastOrNull;
+      if (pond['current_crop_id'] == null && cycle != null) {
+        return cycle['id'] as String;
+      }
+      return demoCropId(pond);
+    }
+    final crop = await db
+        .from('pond_crop_cycles')
+        .select('id')
+        .eq('pond_id', pondId)
+        .isFilter('closed_at', null)
+        .maybeSingle();
+    if (crop == null) {
+      throw const FormatException('Start an active pond cycle first.');
+    }
+    return crop['id'] as String;
+  }
+
   Future<QuickFeedDay> feedDay(String pondId, DateTime date) async {
+    final cropId = await currentFeedCropId(pondId);
     final rows = demo
         ? (await _read(feedKey))
               .where(
                 (row) =>
                     row['pond_id'] == pondId &&
+                    (row['crop_id'] == null || row['crop_id'] == cropId) &&
                     row['feed_date'] == seedDate(date),
               )
               .toList()
@@ -842,6 +913,7 @@ class QuickInputRepository {
                 'session_number,session_label,feed_product_id,inventory_product_id,quantity_kg,created_at,feed_products(brand,product_name,stage)',
               )
               .eq('pond_id', pondId)
+              .eq('crop_id', cropId)
               .eq('feed_date', seedDate(date))
               .order('session_number');
     final details = demo
@@ -849,6 +921,7 @@ class QuickInputRepository {
               .where(
                 (row) =>
                     row['pond_id'] == pondId &&
+                    (row['crop_id'] == null || row['crop_id'] == cropId) &&
                     row['feed_date'] == seedDate(date),
               )
               .firstOrNull
@@ -856,6 +929,7 @@ class QuickInputRepository {
               .from('pond_feed_day_details')
               .select('feeding_time,fasting,notes')
               .eq('pond_id', pondId)
+              .eq('crop_id', cropId)
               .eq('feed_date', seedDate(date))
               .maybeSingle();
     return QuickFeedDay(rows, details);
@@ -872,8 +946,10 @@ class QuickInputRepository {
         !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(feedingTime)) {
       throw const FormatException('Check feeding time and notes.');
     }
+    final cropId = await currentFeedCropId(pondId);
     final row = {
       'pond_id': pondId,
+      'crop_id': cropId,
       'feed_date': seedDate(date),
       'feeding_time': feedingTime,
       'fasting': fasting,
@@ -883,7 +959,7 @@ class QuickInputRepository {
       await db.from('pond_feed_day_details').upsert({
         ...row,
         'entered_by': db.auth.currentUser!.id,
-      }, onConflict: 'pond_id,feed_date');
+      }, onConflict: 'pond_id,crop_id,feed_date');
       return;
     }
     final pond = (await ponds()).firstWhere((p) => p.id == pondId);
@@ -898,6 +974,7 @@ class QuickInputRepository {
     rows.removeWhere(
       (existing) =>
           existing['pond_id'] == pondId &&
+          (existing['crop_id'] == null || existing['crop_id'] == cropId) &&
           existing['feed_date'] == seedDate(date),
     );
     rows.add(row);
@@ -996,11 +1073,14 @@ class QuickInputRepository {
         'Choose a feeding date during an active cycle.',
       );
     }
+    final cropId = await currentFeedCropId(pondId);
     final rows = await _read(feedKey);
     final previous = rows
         .where(
           (row) =>
-              row['pond_id'] == pondId && row['feed_date'] == seedDate(date),
+              row['pond_id'] == pondId &&
+              (row['crop_id'] == null || row['crop_id'] == cropId) &&
+              row['feed_date'] == seedDate(date),
         )
         .toList();
     final day = QuickFeedDay(previous);
@@ -1014,7 +1094,10 @@ class QuickInputRepository {
       throw const FormatException('This day cannot be changed in Quick Input.');
     }
     rows.removeWhere(
-      (row) => row['pond_id'] == pondId && row['feed_date'] == seedDate(date),
+      (row) =>
+          row['pond_id'] == pondId &&
+          (row['crop_id'] == null || row['crop_id'] == cropId) &&
+          row['feed_date'] == seedDate(date),
     );
     for (var i = 0; i < quantities.length; i++) {
       if (quantities[i] <= 0) continue;
@@ -1023,6 +1106,7 @@ class QuickInputRepository {
           .firstOrNull;
       rows.add({
         'pond_id': pondId,
+        'crop_id': cropId,
         'feed_date': seedDate(date),
         'session_number': i + 1,
         'session_label': i == 4 ? 'Daily balance' : 'Feed ${i + 1}',

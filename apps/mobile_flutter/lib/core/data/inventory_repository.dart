@@ -1,4 +1,6 @@
 import 'dart:convert';
+
+import '../domain/crop_feed_accounting.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +27,8 @@ import 'app_repository.dart';
 import 'quick_input_repository.dart';
 import 'seed_repository.dart';
 import 'session_provider.dart';
+import 'farm_local_data.dart';
+import 'farm_workspace.dart';
 import 'pond_preparation_repository.dart';
 
 part 'pond_record_repository.dart';
@@ -1384,10 +1388,15 @@ class InventoryRepository {
     }
     final s = await _state();
     final usage = s['usage'] as List;
-    final key = 'feed:${pond.id}:${seedDate(date)}';
+    final cropId = demoCropId(pond.data);
+    final key = 'feed:${pond.id}:$cropId:${seedDate(date)}';
     final dayUsage = usage
         .where(
-          (u) => u['key'] == key || (u['key'] as String).startsWith('$key:'),
+          (u) =>
+              u['pond_id'] == pond.id &&
+              u['source'] == 'Feed' &&
+              u['activity_date'] == seedDate(date) &&
+              (u['crop_id'] == null || u['crop_id'] == cropId),
         )
         .toList();
     if (dayUsage.length > 1) {
@@ -1411,10 +1420,10 @@ class InventoryRepository {
             p['category'] == 'Feed',
       );
       u ??= {
-        'key': key,
+        'key': '$key:${item['id']}',
         'product_id': item['id'],
         'pond_id': pond.id,
-        'crop_id': '${pond.id}:${seedDate(pond.stockingDate!)}',
+        'crop_id': cropId,
         'activity_date': seedDate(date),
         'source': 'Feed',
         'quantity': 0,
@@ -1440,7 +1449,9 @@ class InventoryRepository {
     double allocated = 0, cumulative = 0;
     final day = rows
         .where(
-          (r) => r['pond_id'] == pond.id && r['feed_date'] == seedDate(date),
+          (r) =>
+              recordBelongsToCrop(r, pond.data, 'feed_date') &&
+              r['feed_date'] == seedDate(date),
         )
         .toList();
     for (final r in day) {
@@ -1523,7 +1534,7 @@ class InventoryRepository {
       'key': key,
       'product_id': item.id,
       'pond_id': pond.id,
-      'crop_id': '${pond.id}:${seedDate(pond.stockingDate!)}',
+      'crop_id': demoCropId(pond.data),
       'activity_date': seedDate(date),
       'source': 'Treatment',
       'quantity': 0,

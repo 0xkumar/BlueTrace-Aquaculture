@@ -11,11 +11,14 @@ flutter run
 
 Use OTP `123456` with any of these demo accounts: `9912744675`, `9949323142`, `8465914511`, or `9912345678`. Each phone remembers its selected role. Demo mode is selected automatically when Supabase compile-time values are absent.
 
-Create Pond uses a pond name, size (acres by default, or hectares), and depth (feet or meters). Area is truncated to two decimal places in the selected unit. Map selection and location permissions have been removed. Apply `supabase/migrations/202610280004_manual_pond_measurements.sql` before using manual pond creation against Supabase.
+Create Pond uses a pond name, size (acres by default, or hectares), depth (feet or meters), and a confirmed map outline. Area is truncated to two decimal places in the selected unit. The location description is optional and reopens in Edit Pond. A physical pond keeps its ID when a crop closes, starts again, or receives a nursery shift. Names are unique within the farm across running, preparation and closed ponds; the same name can be used in another farm.
 
-Your Ponds has a three-dot menu for **Add Pond**, **Create Block**, and **Edit Block**, and a filter
-for **All ponds**, **Blocks**, **Running**, **Ready**, and **Starred**.
-The compact borderless selector sits below search. Farm names are hidden on
+Your Ponds has four matching text menu options: **Create Pond**, **Create Block**,
+**Edit Block**, and **Pond Activity**. Its primary tabs start as **All / Running /
+Starred**. Selecting Ready, Pond Preparation or Blocks in the filter replaces
+the third tab until another optional view is selected. All orders running ponds
+first by DOC descending, then name alphabetically for equal DOC, followed by
+preparation ponds and ready ponds. The compact controls sit below search. Farm names are hidden on
 Your Ponds. The chosen filter is remembered per account on this device across
 page visits and app restarts, until the farmer selects another filter. Creating
 or editing a block keeps that choice. Both successful actions show a simple
@@ -33,7 +36,7 @@ list and preserves its search. Pull to refresh reloads block membership and pond
 **Edit Block** opens a searchable block list, then the existing
 block form with name and pond selections prefilled. Save Changes renames the
 block and adds/removes its pond memberships; ponds in other blocks stay locked.
-All three menu actions are text-only. Block tabs support horizontal swipes as
+All four menu actions are text-only. Block tabs support horizontal swipes as
 well as taps, preserving search and each tab's scroll position.
 Live editing requires [`202611100002_edit_pond_blocks.sql`](../../supabase/migrations/202611100002_edit_pond_blocks.sql)
 after the Blocks/Stars migration.
@@ -94,6 +97,28 @@ cycles. Fasting remains 0, missing records remain an em dash, and future days ar
 hidden. All seven farming record categories remain available. Existing shared
 access checks and server data rules remain in effect.
 
+The Home Harvest Support banner uses a pale aqua background and a wider
+right-side photo. It retains its existing height, copy and destination; larger
+accessibility text keeps the previous image width to preserve readable wrapping.
+
+The Moon Phase card uses tighter vertical spacing, reducing its height by 22
+logical pixels. Its text sizes, moon image, tithi rows, reminders and countdown
+remain unchanged, including the existing larger-text layout.
+
+## Cultivation Blogs
+
+Home includes compact blog cards directly above Moon Phase. View All opens a
+thumbnail list with All, Diseases, Cultivation, Pond Preparation, Community News,
+and Farmers Stories filters. Five bundled, sourced starter guides work offline;
+categories awaiting genuine posts show an empty state. Article pages include
+the category, title, BlueTrace byline/date, illustrative cover, contents links,
+sections, external references, and related blogs. Android's share sheet sends
+the full article and source links to installed apps; Copy article is also
+available. No public blog URL is invented. Sources require connectivity.
+
+Add future posts to `lib/features/blogs/cultivation_blog.dart`; this release does
+not introduce a remote publishing service or change farm/store records.
+
 ## Run against Supabase
 
 ```bash
@@ -146,7 +171,27 @@ flutter test
 flutter build apk --debug
 ```
 
-## Ask Expert and Events & Safety
+## Activity and Prices
+
+The second farmer bottom-navigation destination is **Activity**. **Prices**
+occupies the former Farm Guide shortcut in the Home tools grid and opens Today
+Prices. Farm Guide's mobile screens, articles, routes and loader, and its admin
+publishing interface have been removed.
+
+Activity combines the existing Pond and Store audit feeds for the selected
+farm. Its compact dropdown independently selects All Activity / All Pond Activity /
+Store Activity and All products / Feed / Minerals / Probiotics / Chemicals / Seed.
+For example, All Pond Activity + Feed includes every matching pond, including
+older pages. Search also scans older history. Entries keep their original
+historical details and permission redactions. No new database migration is needed
+beyond the Pond Activity and Store Activity migrations already required by those
+features. Demo Pond Activity keeps its existing empty-history behavior.
+
+Pond Activity keeps the approved left-aligned column grid and shows the recorded
+farm time beneath each action. The combined Activity page retains its existing
+`/farmer/farm-activity` route for compatibility.
+
+## Ask Expert
 
 Ask Expert offers community questions, direct replies and author controls in the
 discussion. Owners can edit/delete questions until the first answer, and replies
@@ -161,8 +206,8 @@ Private Q&A screens, routes, client calls and admin actions have been removed.
 Existing historical database records are retained. Apply
 [`202611250001_community_owner_actions.sql`](../../supabase/migrations/202611250001_community_owner_actions.sql)
 before installing 1.7.54. Technicians retain their questions-only workspace.
-Admin manages technician access and publishes event Do’s and Don’ts. See the
-[setup guide](../../docs/EXPERT_AND_SAFETY.md) for migrations and account assignment.
+Admin manages technician access. Community topics and the demo account key now
+live in `community_topics.dart`, independent of the removed guide feature.
 
 ## Unified Store and stock history
 
@@ -210,16 +255,22 @@ prevents both pond consumption and stock removals from that receipt. **Retire pa
 option** separately stops new purchases with that variant and keeps existing
 stock usable. PL uses a weighted cost pool and cannot be deleted once used.
 
-**Farm settings → Reset farm data** is owner-only and requires the exact farm
-name. Reset archives the old workspace and creates a fresh operational workspace
-with the same pond setup, blocks, stars and team scopes. Store, cycles and farming
-records start empty. Old shared-cycle links are disabled, current invitations get
-new codes, and stale saves to the archived workspace are rejected. Shared buyer
-and hatchery transactions remain with their original workspace. Reset is atomic
-and retries return the same new farm. Repeated historical pond names carry over
-one physical setup: the current version, or the latest closed version when no
-current version exists. Only that version's pond permissions carry forward;
-historical-only assignments and invitations never become whole-farm access.
+**Profile → Farm Settings → Switch Farm** selects the farm used throughout the
+app. **Create Farm** starts an empty workspace. Each farm keeps its own ponds,
+Store, records, reports, suggestions, blocks, invitations and manager/worker
+memberships. A separate invitation is required for each farm. Switching clears
+unfinished forms while queued operations keep their original target IDs.
+
+**Farm Settings → Reset farm data** is owner-only and requires the exact farm
+name. With the clean-reset update, reset permanently clears that farm's ponds,
+stock, purchases, cycles, records, team access, invitations, custom suggestions
+and related caches/history, then creates an empty farm with the same name.
+Other farms and the account remain. The old account-wide suggestion lists are
+also cleared, as approved for existing test builds. See
+[`Multiple farms`](../../docs/MULTIPLE_FARMS.md) and
+[`Clean farm reset`](../../docs/CLEAN_FARM_RESET.md) for migration order and checks.
+Apply the clean-reset and multiple-farm migrations before installing 1.8.20;
+the APK does not update the database.
 
 Apply [`Store lifecycle`](../../supabase/migrations/202611270001_store_lifecycle.sql),
 [`Farm reset`](../../supabase/migrations/202611270002_farm_reset.sql), and
@@ -265,6 +316,13 @@ recommendations in **Add New Product** uses the same filled, locked form.
 Products sharing a name show their package variants separately. New catalog
 names with no saved farm product remain available for new-product entry.
 This update requires no new database migration.
+
+Version 1.8.16 makes each Store home category box open only that category's stock.
+The stock value and search stay within that category, including when showing
+out-of-stock products or clearing a search. **Add a Store Record** from that view
+prefills the same editable category. Direct additions from Store home or the full
+**View Store** warehouse start with no category selected. No new database migration
+is required for this navigation change.
 
 **Add a Store Record** opens purchase additions for every Store category, including PL.
 Its calendar marks saved purchase days for the selected farm and category with a dot

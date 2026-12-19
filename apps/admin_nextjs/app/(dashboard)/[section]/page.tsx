@@ -1,8 +1,8 @@
 import { loadCommunity } from '@/lib/community-data';
 import { CommunityInbox } from '@/components/community-inbox';
 import { requireAdmin } from '@/lib/auth';
-import { loadSafetyEvents, loadTechnicianAccounts } from '@/lib/expert-data';
-import { SafetyEvents, TechnicianAccess } from '@/components/safety-events';
+import { loadTechnicianAccounts } from '@/lib/expert-data';
+import { TechnicianAccess } from '@/components/technician-access';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { getSection } from '@/lib/sections';
@@ -23,9 +23,8 @@ import { loadReferencePrices } from '@/lib/reference-price-data';
 
 export default async function SectionPage({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<Record<string,string|undefined>>}){
  const {section:slug}=await params; const section=getSection(slug); if(!section)notFound();
- const admin=await requireAdmin();
+ await requireAdmin();
  if(slug==='expert-questions')return <div className="page"><PageHeader title="Ask Expert" description="Community discussions, reports and posting access."/><CommunityInbox data={await loadCommunity(await searchParams,true)} base="/expert-questions"/></div>;
- if(slug==='events-safety')return <div className="page"><PageHeader title="Events & Safety" description="Create aquaculture events and publish your approved Do’s and Don’ts."/><SafetyEvents events={await loadSafetyEvents()}/></div>;
  if(slug==='technicians')return <div className="page"><PageHeader title="Technicians" description="Dedicated accounts with access to questions and answers only."/><TechnicianAccess accounts={await loadTechnicianAccounts()}/></div>;
  if(slug==='overview')return <Overview/>;
  if(slug==='reference-prices'){

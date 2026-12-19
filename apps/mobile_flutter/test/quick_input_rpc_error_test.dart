@@ -61,7 +61,11 @@ void main() {
         httpClient: MockClient((request) async {
           requests.add(request);
           return http.Response(
-            request.url.path.endsWith('/pond_feed_day_details') ? 'null' : '[]',
+            request.url.path.endsWith('/pond_crop_cycles')
+                ? '{"id":"current-crop"}'
+                : request.url.path.endsWith('/pond_feed_day_details')
+                ? 'null'
+                : '[]',
             200,
             headers: {'content-type': 'application/json'},
             request: request,
@@ -74,7 +78,11 @@ void main() {
         client: client,
       ).feedDay('pond', DateTime(2026, 10, 8));
       expect(day.rows, isEmpty);
-      final columns = requests.first.url.queryParameters['select']!;
+      final feedRequest = requests.singleWhere(
+        (request) => request.url.path.endsWith('/pond_feed_entries'),
+      );
+      expect(feedRequest.url.queryParameters['crop_id'], 'eq.current-crop');
+      final columns = feedRequest.url.queryParameters['select']!;
       expect(columns, contains('inventory_product_id'));
       expect(columns, contains('feed_products(brand,product_name,stage)'));
       expect(columns, isNot(contains('unit_price_snapshot')));

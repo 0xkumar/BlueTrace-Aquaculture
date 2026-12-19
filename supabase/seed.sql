@@ -7,6 +7,6 @@ values
  ('PLATFORM','Disinfectant','disinfectant','L',100),('PLATFORM','Water probiotic','water probiotic','kg',110),('PLATFORM','Soil probiotic','soil probiotic','kg',120)
 on conflict do nothing;
 
-insert into public.feed_products(brand,product_name,stage) values
- ('Demo AquaFeed','Starter','Starter'),('Demo AquaFeed','Grower','Grower'),('Demo AquaFeed','Finisher','Finisher')
+insert into public.feed_products(brand,product_name,stage,platform_managed) values
+ ('Demo AquaFeed','Starter','Starter',true),('Demo AquaFeed','Grower','Grower',true),('Demo AquaFeed','Finisher','Finisher',true)
 on conflict do nothing;

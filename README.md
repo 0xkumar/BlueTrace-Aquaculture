@@ -53,6 +53,12 @@ npm run dev
 
 ### Supabase
 
+For SQL Editor installation, use the [18 December 2026 database setup guide](release/BlueTrace-database-setup-guide-2026-12-18.md). It provides one combined upgrade for the existing manually updated project and a separate final setup for a new project. Retain the migration files as history; do not replay them against the hosted project without aligning its migration history.
+
+The current isolated database verification is `python3 scripts/test-database-consolidation.py` (Docker, cached `postgis/postgis:17-3.5`). It checks both consolidated installation paths with current workflow suites. Historical SQL fixtures and the older pond database shell runner retain their original migration-stage assumptions.
+
+The following commands reset a local development database:
+
 Use Supabase CLI 2.117.0, matching CI.
 
 ```bash

@@ -78,6 +78,39 @@ void _seed(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'local pond/date records remain readable without a current cycle ID',
+    () async {
+      final data = {..._pond.data}..remove('current_crop_id');
+      _seed({
+        DailyRecordKind.sampling: [
+          _row(DailyRecordKind.sampling, 'saved-sample', '2026-10-15', {
+            'crop_id': 'pond:2026-10-01',
+          }),
+          _row(DailyRecordKind.sampling, 'previous-cycle', '2026-10-15', {
+            'crop_id': 'pond:2026-09-01',
+          }),
+        ],
+      });
+      final repository = DailyRecordRepository(demo: true, now: () => _now);
+      final rows = await repository.recordsForDate(
+        QuickPond(data),
+        DailyRecordKind.sampling,
+        DateTime(2026, 10, 15),
+      );
+      expect(rows.map((row) => row['id']), ['saved-sample']);
+      expect(
+        await repository.recordsForDate(
+          _pond,
+          DailyRecordKind.sampling,
+          DateTime(2026, 10, 15),
+        ),
+        isEmpty,
+        reason: 'An explicit current cycle must remain authoritative.',
+      );
+    },
+  );
+
   for (final kind in DailyRecordKind.values) {
     test(
       '${kind.name} dates use saved day, pond, crop and deletion state',

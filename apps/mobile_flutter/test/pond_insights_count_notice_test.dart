@@ -495,7 +495,7 @@ void main() {
   );
 
   testWidgets(
-    'DOC0 starts with metrics and keeps assumptions in the explanation',
+    'DOC0 starts with metrics and has no biomass explanation controls',
     (tester) async {
       await _pumpInsights(
         tester,
@@ -511,15 +511,9 @@ void main() {
       expect(find.text('2.5 kg'), findsOneWidget);
       expect(find.textContaining('DOC 0–25'), findsNothing);
       expect(find.text('Early pond estimates'), findsNothing);
-      final explanation = find.text('How is biomass calculated?');
-      await tester.ensureVisible(explanation);
-      await tester.tap(explanation);
-      await tester.pumpAndSettle();
-      expect(find.text('How calculated?'), findsOneWidget);
-      expect(
-        find.textContaining('biomass assumes 95% survival'),
-        findsOneWidget,
-      );
+      expect(find.text('How is biomass calculated?'), findsNothing);
+      expect(find.byTooltip('How calculated?'), findsNothing);
+      expect(find.text('How calculated?'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -667,7 +661,7 @@ void main() {
 
   for (final (width, scale) in [(360.0, 1.0), (320.0, 1.6)]) {
     testWidgets(
-      'insights and explanation fit width $width with text scale $scale',
+      'insights fit without explanation controls at width $width and scale $scale',
       (tester) async {
         await _pumpInsights(
           tester,
@@ -685,29 +679,13 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         await tester.scrollUntilVisible(
-          find.text('Estimated stock value'),
+          find.text('Estimated Stock Value'),
           180,
           scrollable: find.byType(Scrollable).first,
         );
         expect(tester.takeException(), isNull);
-        await tester.scrollUntilVisible(
-          find.text('How is biomass calculated?'),
-          -180,
-          scrollable: find.byType(Scrollable).first,
-        );
-        final explainButton = find.ancestor(
-          of: find.text('How is biomass calculated?'),
-          matching: find.byWidgetPredicate((widget) => widget is TextButton),
-        );
-        await Scrollable.ensureVisible(
-          tester.element(explainButton),
-          alignment: .5,
-        );
-        await tester.pumpAndSettle();
-        expect(explainButton.hitTestable(), findsOneWidget);
-        await tester.tap(explainButton);
-        await tester.pumpAndSettle();
-        expect(find.text('How calculated?'), findsOneWidget);
+        expect(find.text('How is biomass calculated?'), findsNothing);
+        expect(find.byTooltip('How calculated?'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -740,12 +718,12 @@ void main() {
         estimatedStockValue: 80000,
       );
       await tester.scrollUntilVisible(
-        find.text('Estimated stock value'),
+        find.text('Estimated Stock Value'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('₹80,000'), findsOneWidget);
-      expect(find.text('Estimate · not guaranteed revenue'), findsOneWidget);
+      expect(find.text('Estimate · not guaranteed revenue'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -759,11 +737,11 @@ void main() {
     );
 
     expect(find.text('Total feed used'), findsOneWidget);
-    expect(find.text('125.5 kg'), findsOneWidget);
+    expect(find.text('140.5 kg'), findsOneWidget);
     expect(find.text('Recorded this crop'), findsOneWidget);
     expect(find.text('AVERAGE FEED'), findsNothing);
     expect(find.text('10.0 kg'), findsNothing);
-    expect(find.text('140.5 kg'), findsNothing);
+    expect(find.text('125.5 kg'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

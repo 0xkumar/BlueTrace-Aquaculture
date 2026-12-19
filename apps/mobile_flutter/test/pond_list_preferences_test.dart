@@ -38,6 +38,39 @@ void main() {
   );
 
   test(
+    'Fixed primary layouts accept every optional third view and legacy restore',
+    () async {
+      final preferences = PondListPreferences(accountId: 'one');
+      for (final third in ['starred', 'preparation', 'ready', 'blocks']) {
+        final layout = 'all,running,$third';
+        expect(PondListPreferences.primaryLayouts, contains(layout));
+        await preferences.savePrimaryLayout(layout);
+        expect(
+          await PondListPreferences(accountId: 'one').loadPrimaryLayout(),
+          layout,
+        );
+      }
+      for (final legacy in [
+        'running,ready,all',
+        'running,preparation,all',
+        'running,preparation,ready',
+      ]) {
+        expect(PondListPreferences.primaryLayouts, contains(legacy));
+      }
+      for (final invalid in [
+        'running,all,starred',
+        'all,running,all',
+        'all,ready,starred',
+      ]) {
+        expect(
+          () => preferences.savePrimaryLayout(invalid),
+          throwsArgumentError,
+        );
+      }
+    },
+  );
+
+  test(
     'Tab position and selected block persist per account and page',
     () async {
       final preferences = PondListPreferences(accountId: 'one');
@@ -94,7 +127,7 @@ void main() {
     },
   );
 
-  test('the latest filter survives reopening for all five views', () async {
+  test('the latest filter survives reopening for all six views', () async {
     final preferences = PondListPreferences(accountId: 'farmer-a');
     expect(await preferences.loadFilter(), isNull);
     for (final value in PondListPreferences.filters) {
@@ -125,31 +158,53 @@ void main() {
     expect(await b.loadFilter(), 'ready');
   });
 
+  test('history remembers its filters independently of Your Ponds', () async {
+    final ponds = PondListPreferences(accountId: 'farmer-a');
+    final history = PondListPreferences.history(accountId: 'farmer-a');
+    await ponds.saveFilter('starred');
+    expect(await history.loadFilter(), isNull);
+    for (final value in PondListPreferences.historyFilters) {
+      await history.saveFilter(value);
+      expect(
+        await PondListPreferences.history(accountId: 'farmer-a').loadFilter(),
+        value,
+      );
+      expect(await ponds.loadFilter(), 'starred');
+    }
+    await Future.wait([
+      history.saveFilter('running'),
+      history.saveFilter('blocks'),
+    ]);
+    expect(await history.loadFilter(), 'blocks');
+    final other = PondListPreferences.history(accountId: 'farmer-b');
+    expect(await other.loadFilter(), isNull);
+    await other.saveFilter('ready');
+    expect(await history.loadFilter(), 'blocks');
+    expect(await other.loadFilter(), 'ready');
+  });
+
   test(
-    'history remembers its four filters independently of Your Ponds',
+    'History ignores its previous Blocks default and remembers subsequent selections',
     () async {
-      final ponds = PondListPreferences(accountId: 'farmer-a');
+      SharedPreferences.setMockInitialValues({
+        'aqualedger.pond-history.filter.v1:farmer-a': 'blocks',
+      });
       final history = PondListPreferences.history(accountId: 'farmer-a');
-      await ponds.saveFilter('starred');
       expect(await history.loadFilter(), isNull);
-      for (final value in PondListPreferences.historyFilters) {
-        await history.saveFilter(value);
-        expect(
-          await PondListPreferences.history(accountId: 'farmer-a').loadFilter(),
-          value,
-        );
-        expect(await ponds.loadFilter(), 'starred');
-      }
-      await Future.wait([
-        history.saveFilter('running'),
-        history.saveFilter('blocks'),
-      ]);
-      expect(await history.loadFilter(), 'blocks');
-      final other = PondListPreferences.history(accountId: 'farmer-b');
-      expect(await other.loadFilter(), isNull);
-      await other.saveFilter('ready');
-      expect(await history.loadFilter(), 'blocks');
-      expect(await other.loadFilter(), 'ready');
+      await history.saveFilter('ready');
+      expect(
+        await PondListPreferences.history(accountId: 'farmer-a').loadFilter(),
+        'ready',
+      );
+      final disk = await SharedPreferences.getInstance();
+      expect(
+        disk.getString('aqualedger.pond-history.filter.v2:farmer-a'),
+        'ready',
+      );
+      expect(
+        disk.getString('aqualedger.pond-history.filter.v1:farmer-a'),
+        'blocks',
+      );
     },
   );
 
@@ -158,7 +213,7 @@ void main() {
     final history = PondListPreferences.history(accountId: 'farmer-a');
     for (final invalid in ['starred', 'obsolete']) {
       await prefs.setString(
-        'aqualedger.pond-history.filter.v1:farmer-a',
+        'aqualedger.pond-history.filter.v2:farmer-a',
         invalid,
       );
       expect(await history.loadFilter(), isNull);

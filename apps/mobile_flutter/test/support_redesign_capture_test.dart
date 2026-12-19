@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:aqualedger_mobile/features/support/community_screens.dart';
-import 'package:aqualedger_mobile/features/support/expert_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +44,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
   final scenes = <String, (Widget, String)>{
-    'farm-guide': (const SafetyEventsScreen(), '/farmer/events-safety'),
     'ask-expert': (const CommunityFeedScreen(), '/farmer/ask-expert'),
     'ask-question': (const CommunityComposeScreen(), '/farmer/ask-expert/new'),
   };

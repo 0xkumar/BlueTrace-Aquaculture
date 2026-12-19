@@ -1,3 +1,5 @@
+import 'farm_local_data.dart';
+import 'farm_workspace.dart';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,7 +15,10 @@ import 'session_provider.dart';
 
 final pondOrganizationRepositoryProvider = Provider.autoDispose((ref) {
   final accountId = ref.watch(authUserIdProvider);
-  return PondOrganizationRepository(accountId: accountId);
+  return PondOrganizationRepository(
+    accountId: accountId,
+    farm: ref.watch(activeFarmProvider.future),
+  );
 });
 
 final pondOrganizationProvider = FutureProvider.autoDispose((ref) {
@@ -35,9 +40,12 @@ class PondOrganizationRepository {
     this.accountId,
     this.client,
     this.sharingRepository,
+    this.farm,
   }) : demo = demo ?? AppConfig.demoMode;
 
   final bool demo;
+  final Future<FarmChoice?>? farm;
+  String? _farmId;
   final String? accountId;
   String? _resolvedAccountId;
   final SupabaseClient? client;
@@ -50,17 +58,48 @@ class PondOrganizationRepository {
         accountId ??
         prefs.getString('aqualedger.demo.account-phone.v1') ??
         'demo';
-    return 'aqualedger.pond-organization.v1:$_resolvedAccountId';
+    return 'aqualedger.pond-organization.v1:$_resolvedAccountId${_farmId == null ? '' : ':farm:$_farmId'}';
   }
 
   Future<PondOrganization> load() async {
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) return const PondOrganization.empty();
+    _farmId = selected?.id;
     if (!demo) {
-      final data = await _db.rpc('get_pond_organization');
+      final data = await _db.rpc(
+        selected == null
+            ? 'get_pond_organization'
+            : 'get_farm_pond_organization',
+        params: selected == null ? {} : {'p_farm': selected.id},
+      );
       return PondOrganization.fromJson(Map<String, dynamic>.from(data as Map));
     }
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey(prefs));
-    if (raw == null) return const PondOrganization.empty();
+    if (raw == null) {
+      if (selected == null) return const PondOrganization.empty();
+      final legacy = prefs.getString(
+        'aqualedger.pond-organization.v1:$_resolvedAccountId',
+      );
+      if (legacy == null) return const PondOrganization.empty();
+      final old = PondOrganization.fromJson(
+        Map<String, dynamic>.from(jsonDecode(legacy) as Map),
+      );
+      final ids = await _demoPondIds();
+      return PondOrganization(
+        blocks: [
+          for (final b in old.blocks)
+            if (b.pondIds.intersection(ids).isNotEmpty)
+              PondBlock(
+                id: b.id,
+                name: b.name,
+                pondIds: b.pondIds.intersection(ids),
+              ),
+        ],
+        starredPondIds: old.starredPondIds.intersection(ids),
+        starredSharedCodes: old.starredSharedCodes,
+      );
+    }
     return PondOrganization.fromJson(
       Map<String, dynamic>.from(jsonDecode(raw) as Map),
     );
@@ -78,9 +117,17 @@ class PondOrganizationRepository {
       }
       if (!demo) {
         try {
+          final scope = farm == null ? null : await farm;
+          if (farm != null && scope == null) {
+            throw const FormatException('Choose a farm first.');
+          }
           final data = await _db.rpc(
-            'create_pond_block',
-            params: {'p_name': cleanName, 'p_pond_ids': selected.toList()},
+            scope == null ? 'create_pond_block' : 'create_farm_pond_block',
+            params: {
+              'p_name': cleanName,
+              'p_pond_ids': selected.toList(),
+              if (scope != null) 'p_farm': scope.id,
+            },
           );
           return PondBlock.fromJson(Map<String, dynamic>.from(data as Map));
         } on PostgrestException catch (error) {
@@ -270,25 +317,32 @@ class PondOrganizationRepository {
   }
 
   Future<Set<String>> _demoPondIds() async {
+    final selected = farm == null ? null : await farm;
     final rows = (await SharedPreferences.getInstance()).getStringList(
       SeedRepository.pondsKey,
     );
     return {
       for (final raw in rows ?? <String>[])
-        if ((jsonDecode(raw) as Map)['deleted'] != true)
+        if ((jsonDecode(raw) as Map)['deleted'] != true &&
+            (farm == null ||
+                (selected != null &&
+                    ((jsonDecode(raw) as Map)['farm_id'] ?? 'demo-farm') ==
+                        selected.id)))
           (jsonDecode(raw) as Map)['id'] as String,
     };
   }
 
-  Future<void> _save(PondOrganization organization) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(
-      _storageKey(prefs),
-      jsonEncode(organization.toJson()),
-    )) {
-      throw const FormatException('Could not save your pond organization.');
-    }
-  }
+  Future<void> _save(PondOrganization organization) =>
+      FarmLocalData.serialized(() async {
+        final prefs = await SharedPreferences.getInstance();
+        FarmLocalData.assertActive(prefs, _farmId);
+        if (!await prefs.setString(
+          _storageKey(prefs),
+          jsonEncode(organization.toJson()),
+        )) {
+          throw const FormatException('Could not save your pond organization.');
+        }
+      });
 
   Future<T> _serialize<T>(Future<T> Function() operation) {
     final result = _writes.then((_) => operation());

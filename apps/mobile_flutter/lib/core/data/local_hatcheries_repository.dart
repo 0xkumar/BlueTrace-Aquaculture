@@ -15,3 +15,17 @@ final localHatcheriesRepositoryProvider = Provider(
 final localHatcheriesProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(localHatcheriesRepositoryProvider).products(),
 );
+
+final farmHatcheriesRepositoryProvider =
+    Provider.family<LocalFeedProductsRepository, String>(
+      (ref, farm) => LocalFeedProductsRepository(
+        accountId: ref.watch(authUserIdProvider) ?? 'demo',
+        storagePrefix: 'aqualedger.hatcheries.local.v1',
+        farmId: farm,
+      ),
+    );
+final farmHatcheriesProvider = FutureProvider.autoDispose
+    .family<List<String>, String>(
+      (ref, farm) =>
+          ref.watch(farmHatcheriesRepositoryProvider(farm)).products(),
+    );

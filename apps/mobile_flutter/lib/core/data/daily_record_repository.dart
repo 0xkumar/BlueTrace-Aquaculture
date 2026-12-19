@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
+import '../domain/crop_feed_accounting.dart';
 import 'feeding_tray_repository.dart';
 import 'quick_input_repository.dart';
 import 'seed_repository.dart';
@@ -336,7 +337,12 @@ class DailyRecordRepository {
     if (row['pond_id'] != pond.id ||
         row['deleted'] == true ||
         row['deleted_at'] != null ||
-        (row['crop_id'] != null && row['crop_id'] != cropId) ||
+        // Sampling and feed use the pond/date identity for local crops that
+        // predate an explicit cycle ID. Read that identity as well as the
+        // saved cycle ID used by harvest and report writers.
+        (row['crop_id'] != null &&
+            row['crop_id'] != cropId &&
+            row['crop_id'] != demoCropId(pond.data)) ||
         (kind == DailyRecordKind.harvest &&
             row['source'] == 'DEAL_FINALIZATION')) {
       return false;

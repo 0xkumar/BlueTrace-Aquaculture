@@ -11,3 +11,17 @@ final localStoreBrandsRepositoryProvider = Provider(
 final localStoreBrandsProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(localStoreBrandsRepositoryProvider).products(),
 );
+
+final farmStoreBrandsRepositoryProvider =
+    Provider.family<LocalFeedProductsRepository, String>(
+      (ref, farm) => LocalFeedProductsRepository(
+        accountId: ref.watch(authUserIdProvider) ?? 'demo',
+        storagePrefix: 'aqualedger.store-brands.local.v1',
+        farmId: farm,
+      ),
+    );
+final farmStoreBrandsProvider = FutureProvider.autoDispose
+    .family<List<String>, String>(
+      (ref, farm) =>
+          ref.watch(farmStoreBrandsRepositoryProvider(farm)).products(),
+    );

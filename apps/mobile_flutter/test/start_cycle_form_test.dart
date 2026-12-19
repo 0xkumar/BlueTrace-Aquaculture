@@ -534,9 +534,10 @@ void main() {
       await t.pumpAndSettle();
       expect(t.widget<TextField>(input).controller!.text, 'My Hatchery');
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('aqualedger.hatcheries.local.v1:demo'), [
-        'My Hatchery',
-      ]);
+      expect(
+        prefs.getStringList('aqualedger.hatcheries.local.v1:demo:farm:farm'),
+        ['My Hatchery'],
+      );
       await t.pumpWidget(const SizedBox());
       await _pump(t, height: 1400);
       await _choose(t, 'hatchery-', 'My Hatchery');
@@ -553,9 +554,10 @@ void main() {
             .initialValue,
         'coastal hatchery',
       );
-      expect(prefs.getStringList('aqualedger.hatcheries.local.v1:demo'), [
-        'My Hatchery',
-      ]);
+      expect(
+        prefs.getStringList('aqualedger.hatcheries.local.v1:demo:farm:farm'),
+        ['My Hatchery'],
+      );
       expect(t.takeException(), isNull);
     },
   );

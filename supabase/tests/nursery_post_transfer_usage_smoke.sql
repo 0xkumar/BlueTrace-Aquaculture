@@ -23,6 +23,11 @@ select public.add_inventory_purchase('a2e60000-0000-0000-0000-000000000001','a2e
  'Feed','Avanti','Avanti',2,4,'bags',25,'bags',2500) feed_item \gset
 select public.add_inventory_purchase('a2e60000-0000-0000-0000-000000000002','a2e20000-0000-0000-0000-000000000001',
  'Probiotics','Reprice Bio',null,null,30,'kg',1,'packets',500) bio_item \gset
+-- These lots existed before the historical nursery activity below.
+reset role;
+update public.inventory_receipts set record_date=current_date-25
+ where product_id in (:'feed_item'::uuid,:'bio_item'::uuid);
+set local role authenticated;
 select public.save_pond_record_entries('a2e30000-0000-0000-0000-000000000001',true,jsonb_build_array(jsonb_build_object(
  'id','a2e70000-0000-0000-0000-000000000001','date',current_date-3,'session',1,
  'name','Avanthi Feed 2','quantity',50,'inventory_product_id',:'feed_item')));

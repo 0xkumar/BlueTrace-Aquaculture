@@ -7,7 +7,6 @@ import 'package:aqualedger_mobile/core/domain/pond_weight.dart';
 import 'package:aqualedger_mobile/core/widgets/common.dart';
 import 'package:aqualedger_mobile/features/farmer/farmer_screens.dart';
 import 'package:aqualedger_mobile/features/farmer/nursery_shifting_screen.dart';
-import 'package:aqualedger_mobile/features/farmer/pond_page_design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -174,15 +173,21 @@ void main() {
       recordedFinancials: false,
     );
     await _scrollToEnd(tester);
-    final rows = tester.widgetList<PondPageLine>(find.byType(PondPageLine));
     for (final label in [
       'Feed cost',
       'Applications',
-      'PL, transport & other expenses',
+      'PL Cost',
+      'Other Expenses',
       'Total costs',
-      'Estimated stock value',
+      'Estimated Stock Value',
     ]) {
-      expect(rows.singleWhere((row) => row.label == label).value, '—');
+      final row = find
+          .ancestor(of: find.text(label), matching: find.byType(Row))
+          .first;
+      expect(
+        find.descendant(of: row, matching: find.text('—')),
+        findsOneWidget,
+      );
     }
     expect(tester.takeException(), isNull);
   });

@@ -1,3 +1,4 @@
+import '../../core/data/farm_workspace.dart';
 import '../../core/widgets/session_draft.dart';
 import 'dart:convert';
 
@@ -203,7 +204,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
 
   @override
   Widget build(BuildContext context) {
-    final farms = ref.watch(seedFarmsProvider);
+    final farms = ref.watch(currentFarmChoicesProvider);
     final choices = farms.asData?.value ?? <FarmChoice>[];
     final farm =
         choices.where((f) => f.id == farmId).firstOrNull ?? choices.firstOrNull;
@@ -214,7 +215,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
     }
     return InventoryPage(
       title: 'Store',
-      bottomNavigationBar: const RoleNav(role: 'farmer', index: 1),
+      bottomNavigationBar: const RoleNav(role: 'farmer', index: 0),
       subtitle: farm?.name ?? 'Your farm',
       actions: [
         PopupMenuButton<String>(
@@ -223,7 +224,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
           enabled: farm != null,
           icon: const Icon(Icons.more_vert_rounded),
           itemBuilder: (_) => const [
-            PopupMenuItem(value: 'activity', child: Text('Activity')),
+            PopupMenuItem(value: 'activity', child: Text('Store Activity')),
           ],
           onSelected: (_) {
             if (farm == null) return;
@@ -298,10 +299,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen>
                 ),
                 onManage: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => InventoryManageItemScreen(
-                      farm: farm,
-                      initialCategory: 'Feed',
-                    ),
+                    builder: (_) => InventoryManageItemScreen(farm: farm),
                   ),
                 ),
                 onStockRetry: () =>
@@ -334,7 +332,7 @@ class InventoryWarehouseScreen extends ConsumerStatefulWidget {
   });
 
   final FarmChoice farm;
-  // A section to scroll to in the complete warehouse, never a product filter.
+  // Null opens the complete warehouse; a category scopes this visit's stock.
   final String? initialCategory;
 
   @override
@@ -369,13 +367,15 @@ class _InventoryWarehouseScreenState
   @override
   void initState() {
     super.initState();
-    category = widget.initialCategory ?? 'All';
+    category = storeRecordCategories.contains(widget.initialCategory)
+        ? widget.initialCategory!
+        : 'All';
   }
 
   @override
   void onSessionDraftRestored() {
-    // A category shortcut must always reach its section, even after a search
-    // on an earlier visit. View Store can retain the user's unfinished search.
+    // A category shortcut starts with all of that category's products, even
+    // after a search on an earlier visit. View Store can retain its search.
     if (widget.initialCategory != null) search.clear();
   }
 
@@ -389,9 +389,16 @@ class _InventoryWarehouseScreenState
   Widget build(BuildContext context) {
     final stock = ref.watch(inventoryStockProvider(widget.farm.id));
     final access = ref.watch(storeAccessProvider(widget.farm.id));
+    final categoryLabel = switch (category) {
+      'PL Purchase' => 'PL',
+      'Other' => 'Others',
+      _ => category,
+    };
     return InventoryPage(
       title: 'Warehouse stock',
-      subtitle: widget.farm.name,
+      subtitle: category == 'All'
+          ? widget.farm.name
+          : '${widget.farm.name} · $categoryLabel',
       warehouseHeader: true,
       backgroundColor: Colors.white,
       child: stock.when(
@@ -413,7 +420,7 @@ class _InventoryWarehouseScreenState
             category = value;
             search.clear();
           }),
-          onSearchChanged: (_) => setState(() => category = 'All'),
+          onSearchChanged: (_) => setState(() {}),
           showOutOfStock: showOutOfStock,
           onShowOutOfStockChanged: (value) =>
               setState(() => showOutOfStock = value),
@@ -438,7 +445,7 @@ class _InventoryWarehouseScreenState
             MaterialPageRoute(
               builder: (_) => InventoryManageItemScreen(
                 farm: widget.farm,
-                initialCategory: category == 'All' ? 'Feed' : category,
+                initialCategory: category == 'All' ? null : category,
               ),
             ),
           ),
@@ -465,11 +472,11 @@ class InventoryManageItemScreen extends StatefulWidget {
   const InventoryManageItemScreen({
     super.key,
     required this.farm,
-    required this.initialCategory,
+    this.initialCategory,
     this.editingEntry,
   });
   final FarmChoice farm;
-  final String initialCategory;
+  final String? initialCategory;
   final StoreEditEntry? editingEntry;
   @override
   State<InventoryManageItemScreen> createState() => _StoreRecordState();
@@ -487,9 +494,9 @@ class _StoreRecordState extends State<InventoryManageItemScreen> {
   @override
   void initState() {
     super.initState();
-    selectedCategory = widget.editingEntry == null
-        ? null
-        : widget.initialCategory;
+    selectedCategory = storeRecordCategories.contains(widget.initialCategory)
+        ? widget.initialCategory
+        : null;
     openedCategories = {displayedCategory};
   }
 
@@ -1570,7 +1577,7 @@ class _InventoryManageItemScreenState
       } else {
         final purchase = _purchase();
         final brandRepository = feed && manualBrand
-            ? ref.read(localStoreBrandsRepositoryProvider)
+            ? ref.read(farmStoreBrandsRepositoryProvider(widget.farm.id))
             : null;
         final otherCategories = await submitSessionDraft(
           () => repo.purchaseWithCategoryNotice(purchase, request),
@@ -1599,11 +1606,13 @@ class _InventoryManageItemScreenState
             !storeFeedNumbers.containsKey(purchase.brand) &&
             identical(
               brandRepository,
-              ref.read(localStoreBrandsRepositoryProvider),
+              ref.read(farmStoreBrandsRepositoryProvider(widget.farm.id)),
             )) {
           try {
             await brandRepository.add(purchase.brand!);
-            if (mounted) ref.invalidate(localStoreBrandsProvider);
+            if (mounted) {
+              ref.invalidate(farmStoreBrandsProvider(widget.farm.id));
+            }
           } catch (_) {
             // Remembering a picker choice must not fail a saved purchase.
           }
@@ -2240,7 +2249,7 @@ class _InventoryManageItemScreenState
         (loadingPrevious || addExisting || noPrevious || previousFailed)) {
       ref.watch(storeStockHistoryProvider(widget.farm.id));
     }
-    final localBrands = ref.watch(localStoreBrandsProvider);
+    final localBrands = ref.watch(farmStoreBrandsProvider(widget.farm.id));
     final brands = [
       ...storeFeedNumbers.keys,
       ...{

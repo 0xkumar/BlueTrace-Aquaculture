@@ -106,6 +106,7 @@ class FarmOverviewTotals {
     final maximumExactPaise = BigInt.from(maximumExactInteger);
     var biomassComplete = true, feedComplete = true, survivalComplete = true;
     var valueComplete = true, retained = false;
+    var valueOverflow = false;
     var valuedPonds = 0, above200 = 0;
     bool valid(double? value) => value != null && value.isFinite && value >= 0;
 
@@ -193,7 +194,7 @@ class FarmOverviewTotals {
               BigInt.from(500)) ~/
           BigInt.from(1000);
       if (valuePaise + pondPaise > maximumExactPaise) {
-        valueComplete = false;
+        valueOverflow = true;
         continue;
       }
       valuePaise += pondPaise;
@@ -208,7 +209,12 @@ class FarmOverviewTotals {
       biomassKg: biomassComplete && biomass.isFinite ? biomass : null,
       feedKg: feedComplete && feed.isFinite ? feed : null,
       survivalPercent: survival != null && survival.isFinite ? survival : null,
-      runningValueRupees: valueComplete ? valuePaise.toDouble() / 100 : null,
+      // A known subtotal remains useful when another pond cannot be valued.
+      // Keep an entirely unknown value distinct from a genuine zero, and
+      // never present an overflowing sum as a partial valuation.
+      runningValueRupees: !valueOverflow && (valueComplete || valuedPonds > 0)
+          ? valuePaise.toDouble() / 100
+          : null,
       valuedPondCount: valuedPonds,
       above200PondCount: above200,
       hasRetainedEstimates: retained,

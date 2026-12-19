@@ -85,7 +85,7 @@ class _StoreActivityScreenState extends ConsumerState<StoreActivityScreen> {
       entries.add(item);
     }
     return InventoryPage(
-      title: 'Activity',
+      title: 'Store Activity',
       subtitle: widget.farmName,
       backgroundColor: Colors.white,
       actions: [

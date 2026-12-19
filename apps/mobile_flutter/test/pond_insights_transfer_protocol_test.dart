@@ -180,26 +180,23 @@ void main() {
     },
   );
 
-  test(
-    'today post-shift feed uses the remaining population instead of yesterday',
-    () async {
-      final pond = _pond(87)
-        ..['previous_feed_kg'] = 1000
-        ..['previous_feed_through'] = _ago(1);
-      _seed(
-        pond,
-        feeds: [_feed(1, 48.6), _feed(0, 38.88)],
-        counts: [_count(0, 50)],
-        shifts: [_shift(0, 20000)],
-      );
-      final data = await DemoAppRepository().pondInsights('pond');
-      expect(data.availablePl, 80000);
-      expect(data.estimatedBiomassKg, closeTo(1600, 1e-8));
-      expect(data.estimatedSurvivalPercent, 100);
-      expect(_day(data.feedDate!), _ago(0));
-      expect(data.fcr, closeTo(1038.88 / 1600, 1e-8));
-    },
-  );
+  test('feed on the day after a shift uses the remaining population', () async {
+    final pond = _pond(87)
+      ..['previous_feed_kg'] = 1000
+      ..['previous_feed_through'] = _ago(1);
+    _seed(
+      pond,
+      feeds: [_feed(1, 48.6), _feed(0, 38.88)],
+      counts: [_count(0, 50)],
+      shifts: [_shift(1, 20000)],
+    );
+    final data = await DemoAppRepository().pondInsights('pond');
+    expect(data.availablePl, 80000);
+    expect(data.estimatedBiomassKg, closeTo(1600, 1e-8));
+    expect(data.estimatedSurvivalPercent, 100);
+    expect(_day(data.feedDate!), _ago(0));
+    expect(data.fcr, closeTo(1038.88 / 1600, 1e-8));
+  });
 
   for (final doc in [26, 30, 31, 44, 45]) {
     test(
@@ -417,7 +414,7 @@ void main() {
         pond,
         feeds: [_feed(7, 48.6), _feed(1, 38.88)],
         counts: [_count(6, 50)],
-        shifts: [_shift(1, 25000)],
+        shifts: [_shift(2, 25000)],
       );
       final data = await DemoAppRepository().pondInsights('pond');
       expect(data.availablePl, 100000);

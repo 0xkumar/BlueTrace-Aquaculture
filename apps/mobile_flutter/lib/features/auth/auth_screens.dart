@@ -1,3 +1,5 @@
+import '../../core/data/farm_workspace.dart';
+import '../../core/data/seed_repository.dart';
 import '../../core/widgets/session_draft.dart';
 import 'dart:async';
 
@@ -1376,13 +1378,14 @@ Future<void> _choose(BuildContext context, String role, String route) async {
   }
 }
 
-class FarmerOnboardingScreen extends StatefulWidget {
+class FarmerOnboardingScreen extends ConsumerStatefulWidget {
   const FarmerOnboardingScreen({super.key});
   @override
-  State<FarmerOnboardingScreen> createState() => _FarmerOnboardingScreenState();
+  ConsumerState<FarmerOnboardingScreen> createState() =>
+      _FarmerOnboardingScreenState();
 }
 
-class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen>
+class _FarmerOnboardingScreenState extends ConsumerState<FarmerOnboardingScreen>
     with SessionDraftMixin<FarmerOnboardingScreen> {
   @override
   String get sessionDraftKey => 'farm/create';
@@ -1440,6 +1443,8 @@ class _FarmerOnboardingScreenState extends State<FarmerOnboardingScreen>
         );
       }
       clearSessionDraft();
+      ref.invalidate(seedFarmsProvider);
+      ref.invalidate(activeFarmProvider);
       if (mounted) context.go('/farmer/home');
     } catch (e) {
       if (mounted) {
@@ -2230,6 +2235,8 @@ class _JoinFarmScreenState extends ConsumerState<JoinFarmScreen>
         () => repository.claimFarmInvitation(code: code.text.trim()),
       );
       clearSessionDraft();
+      ref.invalidate(seedFarmsProvider);
+      ref.invalidate(activeFarmProvider);
       if (mounted) context.go('/farmer/home');
     } catch (e) {
       if (mounted) {

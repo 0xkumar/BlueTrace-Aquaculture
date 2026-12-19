@@ -20,6 +20,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _farm = FarmChoice('farm', 'Bluewater Farm');
 Finder _key(String key) => find.byKey(ValueKey(key), skipOffstage: false);
@@ -223,14 +224,23 @@ Future<void> _showRow(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
-void _expectAllCategories() {
-  for (final category in inventoryCategories) {
-    expect(_key('warehouse-category-section-$category'), findsOneWidget);
+void _expectCategories({String category = 'All'}) {
+  for (final value in inventoryCategories) {
+    expect(
+      _key('warehouse-category-section-$value'),
+      category == 'All' || value == category ? findsOneWidget : findsNothing,
+    );
   }
-  expect(_key('warehouse-pl-stock'), findsOneWidget);
+  expect(
+    _key('warehouse-pl-stock'),
+    category == 'All' || category == 'PL Purchase'
+        ? findsOneWidget
+        : findsNothing,
+  );
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final (width, scale) in [
     (320.0, 1.0),
     (390.0, 1.0),
@@ -401,7 +411,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(product, findsOneWidget);
     expect(tester.getSize(product).height, greaterThan(48));
-    _expectAllCategories();
+    _expectCategories();
     expect(tester.takeException(), isNull);
   });
 
@@ -425,7 +435,7 @@ void main() {
       expect(find.text('Archive product'), findsNothing);
       expect(find.text('Restore product'), findsNothing);
       expect(repository.archiveWrites, 0);
-      _expectAllCategories();
+      _expectCategories();
       expect(tester.takeException(), isNull);
     },
   );
@@ -454,7 +464,7 @@ void main() {
   );
 
   testWidgets(
-    'every Store tile opens the complete warehouse at its section and Back returns to Store',
+    'every Store tile opens only its category and Back returns to Store',
     (tester) async {
       final drafts = SessionDraftStore();
       drafts.write(
@@ -480,7 +490,7 @@ void main() {
         'Minerals',
       ]) {
         await _openCategory(tester, category);
-        _expectAllCategories();
+        _expectCategories(category: category);
         expect(find.byType(InventoryWarehouseScreen), findsOneWidget);
         expect(
           tester
@@ -498,14 +508,7 @@ void main() {
         );
         expect(
           tester.getTopLeft(section).dy,
-          lessThan(
-            tester
-                    .getTopLeft(
-                      find.widgetWithText(FilledButton, 'Add a Store Record'),
-                    )
-                    .dy -
-                48,
-          ),
+          lessThan(tester.getTopLeft(_key('warehouse-add-record')).dy - 48),
           reason:
               'The selected $category section must be visible above the bottom action.',
         );
@@ -519,7 +522,7 @@ void main() {
   );
 
   testWidgets(
-    'iOS edge swipe returns directly from unified stock to Store',
+    'iOS edge swipe returns directly from category stock to Store',
     (tester) async {
       await _pump(
         tester,
@@ -527,7 +530,7 @@ void main() {
         home: const InventoryScreen(),
       );
       await _openCategory(tester, 'Minerals');
-      _expectAllCategories();
+      _expectCategories(category: 'Minerals');
       await tester.dragFrom(const Offset(1, 350), const Offset(350, 0));
       await tester.pumpAndSettle();
       expect(find.byType(InventoryScreen), findsOneWidget);
@@ -549,7 +552,7 @@ void main() {
       expect(_key('warehouse-product-feed'), findsNothing);
       await tester.tap(_key('inventory-search-clear'));
       await tester.pumpAndSettle();
-      _expectAllCategories();
+      _expectCategories();
       expect(_key('warehouse-product-feed'), findsOneWidget);
       await _scrollToCategory(tester, 'Minerals');
       expect(_key('warehouse-show-out-of-stock').hitTestable(), findsOneWidget);
@@ -575,7 +578,7 @@ void main() {
       expect(find.text('No products match your search.'), findsOneWidget);
       await tester.tap(_key('warehouse-clear-filters'));
       await tester.pumpAndSettle();
-      _expectAllCategories();
+      _expectCategories();
       expect(_key('warehouse-product-feed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -585,7 +588,7 @@ void main() {
     'empty categories remain reachable and empty PL follows the switch',
     (tester) async {
       await _pump(tester, _WarehouseRepository([]));
-      _expectAllCategories();
+      _expectCategories();
       expect(
         find.text(
           'No products recorded in this category.',
@@ -643,7 +646,7 @@ void main() {
       expect(find.text('Restore product'), findsNothing);
       await tester.tap(_key('warehouse-product-purchases-close'));
       await tester.pumpAndSettle();
-      _expectAllCategories();
+      _expectCategories();
     }
     expect(repository.archiveWrites, 0);
     expect(tester.takeException(), isNull);
@@ -719,8 +722,9 @@ void main() {
         isTrue,
       );
       expect(_key('warehouse-product-feed'), findsOneWidget);
-      expect(_key('warehouse-product-archived'), findsOneWidget);
-      _expectAllCategories();
+      expect(_key('warehouse-product-archived'), findsNothing);
+      expect(_key('warehouse-product-zero-feed'), findsOneWidget);
+      _expectCategories(category: 'Feed');
       expect(tester.takeException(), isNull);
     },
   );
@@ -813,7 +817,7 @@ void main() {
       await tester.tap(_key('warehouse-show-out-of-stock'));
       await tester.pumpAndSettle();
       expect(_key('warehouse-product-archived'), findsOneWidget);
-      _expectAllCategories();
+      _expectCategories();
       expect(
         find.widgetWithText(FilledButton, 'Add a Store Record').hitTestable(),
         findsOneWidget,

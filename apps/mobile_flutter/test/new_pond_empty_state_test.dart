@@ -105,7 +105,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pond-overview-total-feed')),
-          matching: find.text('—'),
+          matching: find.text('0 kg'),
         ),
         findsOneWidget,
       );
@@ -141,7 +141,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-2')));
+    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-0')));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start Cycle'),

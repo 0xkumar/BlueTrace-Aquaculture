@@ -130,7 +130,13 @@ void main() {
         (jsonDecode(prefs.getString('aqualedger.demo.farm-reset.reset')!)
                 as Map)
             .keys,
-        unorderedEquals(['farm', 'confirmation', 'new_farm']),
+        unorderedEquals([
+          'farm',
+          'confirmation',
+          'new_farm',
+          'cleanup_farms',
+          'cleanup_ponds',
+        ]),
       );
       expect(
         await reset.reset(
@@ -265,11 +271,15 @@ void main() {
               request: request,
             );
           }
-          expect(request.url.path, '/rest/v1/rpc/reset_farm_data_completely');
+          expect(request.url.path, '/rest/v1/rpc/reset_farm_data_cleanly');
           expect(body['p_confirmation'], farm.name);
           expect(body['p_request'], 'request');
           return http.Response(
-            '"fresh-farm"',
+            jsonEncode({
+              'farm_id': 'fresh-farm',
+              'previous_farm_ids': [farm.id],
+              'pond_ids': [],
+            }),
             200,
             headers: {'content-type': 'application/json'},
             request: request,

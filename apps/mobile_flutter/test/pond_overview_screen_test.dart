@@ -1,7 +1,9 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'package:aqualedger_mobile/app/theme.dart';
 import 'package:aqualedger_mobile/core/data/pond_overview_repository.dart';
+import 'package:aqualedger_mobile/core/data/pond_edit_repository.dart';
 import 'package:aqualedger_mobile/core/data/seed_repository.dart';
 import 'package:aqualedger_mobile/core/models/models.dart';
 import 'package:aqualedger_mobile/features/farmer/farmer_screens.dart';
@@ -29,18 +31,21 @@ PondSummary overviewPond({
   bool stocked = true,
   String name = 'Pond A1',
   double? area = 4046.8564224,
+  int purchasedPl = 200000,
+  int bonusPl = 50000,
+  Species species = Species.vannamei,
 }) => PondSummary(
   id: overviewPondId,
   name: name,
-  species: Species.vannamei,
+  species: species,
   doc: stocked ? doc : 0,
   todayFeedKg: 58.4,
   latestCount: count,
   countAgeDays: countAgeDays,
   estimatedBiomassKg: null,
   status: stocked ? DataStatus.good : DataStatus.unstocked,
-  purchasedPl: stocked ? 200000 : 0,
-  bonusPl: stocked ? 50000 : 0,
+  purchasedPl: stocked ? purchasedPl : 0,
+  bonusPl: stocked ? bonusPl : 0,
   farmId: 'overview-farm',
   areaSquareMeters: area,
   cultureStartDate: stocked
@@ -55,18 +60,26 @@ PondInsightsData overviewInsights({
   DateTime? basisDate,
   DateTime? sampleDate,
   DateTime? calculatedAt,
+  double? biomass,
+  int? population,
+  double? survival,
+  double? fcr,
+  double? totalFeed,
+  bool complete = true,
+  bool frozen = false,
+  DateTime? fcrDate,
 }) => PondInsightsData(
   calculatedAt: calculatedAt ?? DateTime(2026, 10, 23, 9),
   averageDailyFeedKg: null,
-  estimatedBiomassKg: null,
-  estimatedPopulation: null,
+  estimatedBiomassKg: biomass,
+  estimatedPopulation: population,
   averageBodyWeightG: weight,
   feedPercent: null,
   feedWindowDays: null,
-  estimatedSurvivalPercent: null,
+  estimatedSurvivalPercent: survival,
   dailyGrowthG: null,
   weeklyGrowthG: null,
-  fcr: null,
+  fcr: fcr,
   feedCost: null,
   applicationCost: null,
   otherExpenses: null,
@@ -76,6 +89,10 @@ PondInsightsData overviewInsights({
   estimateMethod: method,
   countSampleDate: sampleDate ?? DateTime(2026, 10, 23),
   estimateBasisDate: basisDate ?? DateTime(2026, 10, 23),
+  totalFeedKg: totalFeed,
+  totalFeedComplete: complete,
+  fcrFrozen: frozen,
+  fcrBasisDate: fcrDate,
 );
 
 Finder overviewText(String text, {Finder? within}) {
@@ -113,6 +130,7 @@ Future<GoRouter> pumpOverview(
   bool settle = true,
   bool withBackStack = false,
   GlobalKey? captureBoundary,
+  PondEditRepository? editRepository,
 }) async {
   await tester.runAsync(() async {
     final font = FontLoader('Manrope')
@@ -157,6 +175,8 @@ Future<GoRouter> pumpOverview(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (editRepository != null)
+          pondEditRepositoryProvider.overrideWithValue(editRepository),
         pondsProvider.overrideWith(
           (ref) => pondsLoader?.call() ?? Future.value([selectedPond]),
         ),
@@ -172,8 +192,8 @@ Future<GoRouter> pumpOverview(
           (ref) =>
               farmsLoader?.call() ??
               Future.value(const [
-                FarmChoice('another-farm', 'Another Farm'),
                 FarmChoice('overview-farm', 'Lakshmi Aqua Farm'),
+                FarmChoice('another-farm', 'Another Farm'),
               ]),
         ),
       ],
@@ -207,6 +227,7 @@ Future<GoRouter> pumpOverview(
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final size in [const Size(390, 844), const Size(390, 900)]) {
     testWidgets(
       'overview groups actions and emphasizes daily and support at $size',
@@ -218,18 +239,35 @@ void main() {
           'Lakshmi Aqua Farm',
           'Running',
           'DOC 40',
-          'Area',
-          '1.00 acre',
-          'Species',
-          'Vannamei',
-          'Stocked date',
-          '13 Sep 2026',
-          'Stocked PL',
-          '2,50,000',
+          'Area 1.00 acre',
+          'Species Vannamei',
+          'Stocked 13 Sep 2026',
+          'PL 2,50,000',
         ]) {
-          expect(overviewText(value, within: header), findsOneWidget);
+          expect(
+            overviewText(value, within: header),
+            findsOneWidget,
+            reason: value,
+          );
         }
         expect(find.text('Another Farm'), findsNothing);
+        final statusDoc = find.byKey(
+          const ValueKey('pond-overview-status-doc'),
+        );
+        expect(statusDoc, findsOneWidget);
+        expect(
+          tester.getTopLeft(statusDoc).dy,
+          lessThan(
+            tester.getTopLeft(overviewText('Running', within: header)).dy,
+          ),
+        );
+        expect(
+          tester.getTopLeft(statusDoc).dx,
+          greaterThan(
+            tester.getTopLeft(overviewText('Pond A1', within: header)).dx,
+          ),
+        );
+        expect(find.textContaining('days of culture'), findsNothing);
         expect(tester.getSize(header).height, lessThan(260));
         expect(find.text('Pond Cycles'), findsNothing);
         expect(find.byType(FittedBox), findsNothing);
@@ -288,16 +326,10 @@ void main() {
             expect(tester.widget<Icon>(icons.first).color, AquaColors.muted);
           }
         }
-        expect(
-          overviewText('Total feed used', within: metrics),
-          findsOneWidget,
-        );
-        expect(
-          overviewText('Today recorded feed', within: metrics),
-          findsOneWidget,
-        );
-        expect(overviewText('Shrimp weight', within: metrics), findsOneWidget);
-        for (final value in ['1,500 kg', '58.4 kg', '12.50 g']) {
+        expect(overviewText('Total Feed', within: metrics), findsOneWidget);
+        expect(overviewText('Today Feed', within: metrics), findsOneWidget);
+        expect(overviewText('Shrimp Count', within: metrics), findsOneWidget);
+        for (final value in ['1,500 kg', '58.4 kg', '80 Count | 12.5g']) {
           expect(find.text(value), findsOneWidget);
         }
         expect(find.text('Harvest Support').hitTestable(), findsOneWidget);
@@ -313,54 +345,85 @@ void main() {
     (const Size(800, 1100), 1.0),
     (const Size(844, 390), 1.0),
   ]) {
-    testWidgets('overview reflows without shrinking at $size/$scale', (
-      tester,
-    ) async {
-      await pumpOverview(
-        tester,
-        size: size,
-        textScale: scale,
-        pond: overviewPond(
-          name: 'Sri Lakshmi Narasimha Coastal Aquaculture Pond Number One',
-        ),
-      );
-      expect(find.byType(FittedBox), findsNothing);
-      for (final title in overviewManageActions) {
-        await tester.ensureVisible(find.text(title));
-        await tester.pumpAndSettle();
-        expect(find.text(title).hitTestable(), findsOneWidget);
-      }
-      await tester.ensureVisible(overviewSection('harvest'));
-      await tester.pumpAndSettle();
-      expect(find.text('Harvest Support').hitTestable(), findsOneWidget);
-      expect(find.text('12.50 g'), findsOneWidget);
-      if (scale == 1 && size.width == 320) {
-        final label = overviewText('Today recorded feed');
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: label, matching: find.byType(RichText)),
+    testWidgets(
+      'overview retains three metric columns and accessible actions at $size/$scale',
+      (tester) async {
+        await pumpOverview(
+          tester,
+          size: size,
+          textScale: scale,
+          pond: overviewPond(
+            name: 'Sri Lakshmi Narasimha Coastal Aquaculture Pond Number One',
+          ),
         );
-        final text = tester.widget<Text>(label).data!;
-        for (final box in paragraph.getBoxesForSelection(
-          TextSelection(baseOffset: 0, extentOffset: text.length),
-        )) {
-          expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.1));
+        final fitted = find.byType(FittedBox).evaluate().length;
+        expect(
+          find
+              .descendant(
+                of: overviewSection('metrics'),
+                matching: find.byType(FittedBox),
+              )
+              .evaluate()
+              .length,
+          fitted,
+          reason:
+              'Only long metric numbers may scale; other UI text must not shrink',
+        );
+        final first = tester.getRect(overviewSection('total-feed-tile'));
+        final second = tester.getRect(overviewSection('today-feed-tile'));
+        final third = tester.getRect(overviewSection('fcr-tile'));
+        expect(first.top, closeTo(second.top, .1));
+        expect(first.top, closeTo(third.top, .1));
+        expect(first.right, lessThan(second.left));
+        expect(second.right, lessThan(third.left));
+        for (final title in overviewManageActions) {
+          await tester.ensureVisible(find.text(title));
+          await tester.pumpAndSettle();
+          expect(find.text(title).hitTestable(), findsOneWidget);
+        }
+        await tester.ensureVisible(overviewSection('harvest'));
+        await tester.pumpAndSettle();
+        expect(find.text('Harvest Support').hitTestable(), findsOneWidget);
+        final countDisplay = find
+            .descendant(
+              of: overviewSection('weight'),
+              matching: find.byType(Text),
+            )
+            .evaluate()
+            .map((e) {
+              final text = e.widget as Text;
+              return text.data ?? text.textSpan!.toPlainText();
+            })
+            .join(' ');
+        expect(countDisplay, contains('80 Count'));
+        if (scale == 1 && size.width == 320) {
+          final label = overviewText('Today Feed');
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: label, matching: find.byType(RichText)),
+          );
+          final text = tester.widget<Text>(label).data!;
+          for (final box in paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: text.length),
+          )) {
+            expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.1));
+          }
+          expect(
+            tester.getTopLeft(find.text('1,500 kg')).dy,
+            closeTo(tester.getTopLeft(find.text('58.4 kg')).dy, 0.1),
+          );
+          expect(
+            tester.getTopLeft(find.text('1,500 kg')).dy,
+            closeTo(tester.getTopLeft(overviewSection('fcr-value')).dy, 0.1),
+          );
         }
         expect(
-          tester.getTopLeft(find.text('1,500 kg')).dy,
-          closeTo(tester.getTopLeft(find.text('58.4 kg')).dy, 0.1),
+          tester.getTopLeft(overviewSection('metrics')).dy,
+          lessThan(tester.getTopLeft(overviewSection('daily-primary')).dy),
         );
-        expect(
-          tester.getTopLeft(find.text('1,500 kg')).dy,
-          closeTo(tester.getTopLeft(find.text('12.50 g')).dy, 0.1),
-        );
-      }
-      expect(
-        tester.getTopLeft(overviewSection('metrics')).dy,
-        lessThan(tester.getTopLeft(overviewSection('daily-primary')).dy),
-      );
-      expect(find.text('Pond Cycles'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        expect(find.text('Pond Cycles'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   final destinations = {
@@ -414,7 +477,7 @@ void main() {
       expect(find.text(detail), findsOneWidget);
       // Stocked PL is the original purchase plus bonus, not a mutable balance.
       expect(
-        overviewText('2,50,000', within: overviewSection('header')),
+        overviewText('PL 2,50,000', within: overviewSection('header')),
         findsOneWidget,
       );
     });
@@ -430,12 +493,13 @@ void main() {
         insights: overviewInsights(weight: 4.62, method: 'DENSITY_DOC'),
       );
       expect(
-        overviewText('Estimated Growth', within: overviewSection('weight')),
+        overviewText('Shrimp Count', within: overviewSection('weight')),
         findsOneWidget,
       );
-      expect(find.text('4.62 g'), findsOneWidget);
-      expect(overviewText('Weight calculated on 23 Oct 2026'), findsOneWidget);
-      expect(overviewText('Shrimp weight'), findsNothing);
+      expect(find.textContaining('216 Count'), findsOneWidget);
+      expect(find.textContaining('4.62g'), findsOneWidget);
+      expect(overviewText('Estimates as of 23 Oct 2026'), findsOneWidget);
+      expect(overviewText('Estimated count'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -445,10 +509,10 @@ void main() {
       tester,
     ) async {
       await pumpOverview(tester, pond: overviewPond(doc: doc));
-      expect(overviewText('Shrimp weight'), findsOneWidget);
-      expect(find.text('12.50 g'), findsOneWidget);
-      expect(overviewText('Weight calculated on 23 Oct 2026'), findsOneWidget);
-      expect(overviewText('Estimated Growth'), findsNothing);
+      expect(overviewText('Shrimp Count'), findsOneWidget);
+      expect(find.text('80 Count | 12.5g'), findsOneWidget);
+      expect(overviewText('Estimates as of 23 Oct 2026'), findsOneWidget);
+      expect(overviewText('Estimated count'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -462,7 +526,7 @@ void main() {
       insights: overviewInsights(weight: null, method: null),
     );
     final weight = overviewSection('weight');
-    expect(overviewText('Shrimp weight', within: weight), findsOneWidget);
+    expect(overviewText('Shrimp Count', within: weight), findsOneWidget);
     expect(overviewText('—', within: weight), findsOneWidget);
     expect(find.text('Add shrimp count'), findsOneWidget);
     expect(find.textContaining('calculated on'), findsNothing);
@@ -483,8 +547,8 @@ void main() {
         sampleDate: DateTime(2026, 10, 19),
       ),
     );
-    expect(overviewText('Weight calculated on 20 Oct 2026'), findsOneWidget);
-    expect(overviewText('Weight calculated on 23 Oct 2026'), findsNothing);
+    expect(overviewText('Estimates as of 20 Oct 2026'), findsOneWidget);
+    expect(overviewText('Estimates as of 23 Oct 2026'), findsNothing);
   });
 
   testWidgets('previous-crop count cannot become current shrimp weight', (
@@ -495,7 +559,7 @@ void main() {
       pond: overviewPond(doc: 46, count: 80, countAgeDays: 50),
       insights: overviewInsights(weight: null, method: null),
     );
-    expect(find.text('12.50 g'), findsNothing);
+    expect(find.text('80 Count | 12.5g'), findsNothing);
     expect(find.text('Add shrimp count'), findsOneWidget);
     expect(find.textContaining('calculated on'), findsNothing);
   });
@@ -532,7 +596,7 @@ void main() {
       insightsLoader: () => Future.error(StateError('growth unavailable')),
     );
     expect(find.text('Feed total unavailable'), findsOneWidget);
-    expect(find.text('Weight unavailable'), findsOneWidget);
+    expect(find.text('Estimates unavailable'), findsOneWidget);
     expect(find.text('58.4 kg'), findsOneWidget);
     expect(find.text('Daily Records').hitTestable(), findsOneWidget);
     await tester.ensureVisible(overviewSection('harvest'));
@@ -589,7 +653,7 @@ void main() {
           await tester.pumpAndSettle();
           checkPosition();
           expect(find.text('1,500 kg'), findsOneWidget);
-          expect(find.text('12.50 g'), findsOneWidget);
+          expect(find.textContaining('80 Count'), findsOneWidget);
         },
       );
     }
@@ -625,7 +689,7 @@ void main() {
     container.invalidate(pondInsightsProvider(overviewPondId));
     await tester.pump();
     expect(find.text('1,500 kg'), findsOneWidget);
-    expect(find.text('12.50 g'), findsOneWidget);
+    expect(find.text('80 Count | 12.5g'), findsOneWidget);
     expect(find.text('Updating cycle summary…'), findsOneWidget);
     expect(tester.getTopLeft(overviewSection('manage')).dy, actionsTop);
     pendingFeed.complete(
@@ -638,7 +702,7 @@ void main() {
     pendingGrowth.complete(overviewInsights(weight: 13.0));
     await tester.pumpAndSettle();
     expect(find.text('1,520 kg'), findsOneWidget);
-    expect(find.text('13.00 g'), findsOneWidget);
+    expect(find.text('77 Count | 13g'), findsOneWidget);
     expect(find.text('Updating cycle summary…'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -722,13 +786,13 @@ void main() {
   }
 
   testWidgets(
-    'ready pond opens preparation on Treatment without a Start Cycle link',
+    'ready pond keeps Treatment access alongside the bottom Start Cycle button',
     (tester) async {
       final router = await pumpOverview(
         tester,
         pond: overviewPond(stocked: false),
       );
-      expect(find.text('Start Cycle'), findsNothing);
+      expect(find.text('Start Cycle').hitTestable(), findsOneWidget);
       expect(
         find.byKey(const ValueKey('pond-preparation-message')),
         findsOneWidget,

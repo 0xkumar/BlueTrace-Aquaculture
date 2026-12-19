@@ -1,13 +1,13 @@
-# Ask Expert community and Farm Guide
+# Ask Expert community and technician access
 
 ## What changed
 
-- Farmer navigation replaces Activity with **Ask Expert** and Market with **Farm Guide**. Old links redirect to the new sections.
-- Farm Guide opens with a simple searchable article list. Four short, sourced articles cover pond preparation, daily water checks, feeding trays and early health signs; they are bundled with the app and available offline. Admin-published event checklists follow the articles. The article source links open the relevant FAO guidance.
+- Farmer navigation offers **Ask Expert** for community discussions. Activity occupies the second navigation position, and Prices is a Home shortcut.
 - Ask Expert is a public community Q&A feed. Active members can post questions with up to three photographs, answer questions, reply directly to answers or replies, like a question, search by text/category, and report other members' content. Names, relative times and counts appear in the feed. Pull down to refresh.
 - Version 1.7.56 removes private Q&A from the mobile app and admin source: entry points, routes, screens, client calls and private-answer actions. Historical private records are retained in the database and are never copied into the public community.
 - Active technicians get a dedicated Q&A inbox in the mobile app and at `/expert` in the staff web app. They can read questions and add answers. Their workspace never loads Admin statistics, farms, prices or user lists.
-- Admin has **Ask Expert**, **Events & Safety**, and **Technicians** sections.
+- Admin has **Ask Expert** and **Technicians** sections.
+- Farm Guide, its bundled articles, checklist loader, routes, and admin publishing controls have been removed. Historical database records and migrations are retained; they are not exposed by the current guide clients.
 
 The approved Discussion design uses one **Question** input and one continuous post,
 with regular 16px question text, open reply branches and a recipient-aware composer.
@@ -36,26 +36,20 @@ The repository changes do not apply migrations to a hosted project automatically
 
 Technician access is never available through production self-registration, role selection or auth metadata. Existing farm owners, active team members and business applicants cannot be converted; use a dedicated account. Role changes are audited.
 
-## Publish an event
-
-Open **Events & Safety** in Admin. Select the **Pond Preparation** draft or create an event. Add a name, introduction and separate Do’s and Don’ts, with one point per line. Each list supports up to 40 points, including conditional guidance, units and dosage ranges supplied by the owner. Set the display order and check **Published** when ready.
-
-Published events require at least one point in each list. Uncheck **Published** to remove an event from the app while retaining its draft. Changes are audited. No chemical dose or disease-treatment instruction is seeded as approved guidance.
-
 ## Privacy boundary
 
 - Community questions, photos and answers are visible to active signed-in members. Historical private records retain their original database access rules and have no interface in the current clients.
 - Technicians and Admin read the Q&A queue. No farm record, financial data or contact directory is joined into the queue. Only the details the user writes are shared.
 - Any active member without a posting block can answer in the community. Authors, role labels and timestamps come from the server; clients cannot claim to be a technician.
 - Server-owned authors and timestamps cannot be supplied by clients. Direct table edits/deletions remain forbidden. Author actions use dedicated RPCs: questions can be edited/deleted only before their first answer, and replies only before their first direct reply. A reply elsewhere in the thread does not lock other branches. Locks persist if a response is later removed. Self-reporting is rejected by the server.
-- Only active Admin accounts can publish events or assign technician access.
+- Only active Admin accounts can assign technician access.
 - Any future table with a broad authenticated read policy, or new business RPC, must preserve the technician exclusion. Existing transaction RPCs keep their participant/admin authorization. Farm access helpers and the active RPCs that use direct ownership checks also reject technicians, even if stale business records exist.
 
 ## Demo and verification
 
 In the unconfigured mobile demo, use an approved demo phone and choose **Technician demo** to try the reply workflow. Community discussions persist on that device and are shared between its demo accounts. The current demo has no private-conversation interface. Use a different approved demo phone for the farmer. Production assignment always requires Admin.
 
-The web demo previews the screens; publishing and access changes require Supabase. The mobile article list works offline. The demo has no event checklist until real guidance is published.
+The web demo previews community and technician access screens; access changes require Supabase.
 
 Verification commands:
 

@@ -105,6 +105,24 @@ class _CountingNurseryRepository extends NurseryShiftingRepository {
   }
 }
 
+class _LostReplyNurseryRepository extends _CountingNurseryRepository {
+  _LostReplyNurseryRepository(this.failure);
+  final Object failure;
+  int previews = 0;
+  @override
+  Future<NurseryShiftPreview> preview(NurseryShiftRequest request) {
+    previews++;
+    return super.preview(request);
+  }
+
+  @override
+  Future<String> saveShift(NurseryShiftRequest request) async {
+    final destination = await super.saveShift(request);
+    if (saves == 1) throw failure;
+    return destination;
+  }
+}
+
 Future<void> _pumpNursery(
   WidgetTester tester, {
   NurseryShiftingRepository? repository,
@@ -321,41 +339,33 @@ void main() {
     );
     expect(
       destinationInsights.totalFeedKg,
-      0,
+      20,
       reason:
-          'Transferred financial feed allocation is not a new daily feed record.',
+          'Inherited feed belongs to the destination crop total; daily records remain unchanged.',
     );
     expect(destinationInsights.totalFeedComplete, isTrue);
   });
 
-  test(
-    'new shifted pond can reuse a closed pond name, but not an active one',
-    () async {
-      final repo = NurseryShiftingRepository(demo: true);
-      final request = _request(shiftDate: shiftDate, newName: 'Pond B');
-      expect((await repo.preview(request)).sharePercent, 20);
-      final destinationId = await repo.saveShift(request);
-      final sameName = (await QuickInputRepository(
-        demo: true,
-      ).ponds()).where((pond) => pond.name == 'Pond B').toList();
-      expect(sameName, hasLength(2));
-      expect(
-        sameName.singleWhere((pond) => pond.id == destinationId).active,
-        isTrue,
-      );
-      expect(
-        sameName.singleWhere((pond) => pond.id == 'existing-pond').closed,
-        isTrue,
-      );
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(QuickInputRepository.pondsKey, [
+  test('new shifted pond cannot duplicate an existing physical pond', () async {
+    final repo = NurseryShiftingRepository(demo: true);
+    final prefs = await SharedPreferences.getInstance();
+    final request = _request(shiftDate: shiftDate, newName: ' pond b ');
+    for (final active in [false, true]) {
+      final original = [
         jsonEncode(_source(stocked)),
-        jsonEncode(_target(active: true)),
-      ]);
+        jsonEncode(_target(active: active)),
+      ];
+      await prefs.setStringList(QuickInputRepository.pondsKey, original);
       await expectLater(repo.preview(request), throwsFormatException);
-    },
-  );
+      await expectLater(repo.saveShift(request), throwsFormatException);
+      expect(prefs.getStringList(QuickInputRepository.pondsKey), original);
+    }
+    final unique = _request(shiftDate: shiftDate, newName: 'New pond');
+    final destinationId = await repo.saveShift(unique);
+    final ponds = await QuickInputRepository(demo: true).ponds();
+    expect(ponds, hasLength(3));
+    expect(ponds.singleWhere((p) => p.id == destinationId).name, 'New pond');
+  });
 
   test(
     'existing active target needs manual close; closed target is reused',
@@ -381,11 +391,11 @@ void main() {
       final destinationId = await repo.saveShift(request);
       final ponds = await QuickInputRepository(demo: true).ponds();
       final replacement = ponds.singleWhere((pond) => pond.id == destinationId);
-      final archived = ponds.singleWhere((pond) => pond.id == 'existing-pond');
+      expect(destinationId, 'existing-pond');
+      expect(ponds, hasLength(2));
       expect(replacement.name, 'Pond B');
       expect(replacement.trayCount, 3);
-      expect(archived.name, 'Pond B');
-      expect(archived.closed, isTrue);
+      expect(replacement.active, isTrue);
     },
   );
 
@@ -874,6 +884,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('rounded-zero transfer percentage shows the requested message', (
+    tester,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final ponds = prefs
+        .getStringList(QuickInputRepository.pondsKey)!
+        .map((raw) => jsonDecode(raw) as Map<String, dynamic>)
+        .toList();
+    ponds.firstWhere((row) => row['id'] == 'source-pond')['purchased_pl'] =
+        1000000000;
+    await prefs.setStringList(
+      QuickInputRepository.pondsKey,
+      ponds.map(jsonEncode).toList(),
+    );
+    final repo = _CountingNurseryRepository();
+    await _pumpNursery(tester, repository: repo);
+    await _selectExisting(tester);
+    await _enterShiftSize(tester, size: '1', weight: '0.001');
+    await tester.tap(find.byKey(const ValueKey('review-nursery-shift')));
+    await tester.pumpAndSettle();
+    expect(find.text('Transfer Quantity is Too small'), findsOneWidget);
+    expect(repo.saves, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('zero and nonfinite weight cannot reach preview or save', (
     tester,
   ) async {
@@ -890,6 +925,55 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  for (final failure in [
+    StateError('Response lost after commit'),
+    const PostgrestException(message: 'Bad gateway', code: '502'),
+  ]) {
+    testWidgets(
+      'lost ${failure.runtimeType} response retries before fresh preview',
+      (tester) async {
+        final repo = _LostReplyNurseryRepository(failure);
+        await _pumpNursery(tester, repository: repo);
+        await _selectExisting(tester);
+        await _enterShiftSize(tester, size: '2.5', weight: '750');
+        await tester.tap(find.byKey(const ValueKey('review-nursery-shift')));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('confirm-nursery-shift')),
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.byKey(const ValueKey('confirm-nursery-shift')));
+        await tester.pumpAndSettle();
+        expect(repo.saves, 1);
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const ValueKey('shift-total-weight')),
+              )
+              .enabled,
+          isFalse,
+        );
+        expect(find.text('Retry transfer'), findsOneWidget);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(NurseryShiftingScreen)),
+        );
+        container.invalidate(quickPondsProvider);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('review-nursery-shift')));
+        await tester.pumpAndSettle();
+        expect(repo.previews, 1);
+        expect(repo.saves, 2);
+        expect(await repo.history('source-pond'), hasLength(1));
+        expect(
+          find.text('Shrimp shifted to the destination pond'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('existing pond transfer saves only after reviewed confirmation', (
     tester,

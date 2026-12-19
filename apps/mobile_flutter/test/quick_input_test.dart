@@ -227,7 +227,7 @@ void main() {
           isA<FormatException>().having(
             (error) => error.message,
             'message',
-            contains('Choose a different pond name'),
+            contains('Open the existing pond, or choose a different name'),
           ),
         ),
       );
@@ -247,10 +247,10 @@ void main() {
         QuickInputRepository.pondsKey,
         pondRows.map(jsonEncode).toList(),
       );
-      await create('reuse', 'Pond A');
+      await expectLater(create('reuse', 'Pond A'), throwsFormatException);
       expect(
         (await repo.ponds()).where((pond) => pond.name == 'Pond A'),
-        hasLength(2),
+        hasLength(1),
       );
     },
   );

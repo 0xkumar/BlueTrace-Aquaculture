@@ -25,11 +25,16 @@ QuickPond testRecordPond() => QuickPond({
   'status': 'ACTIVE',
 });
 void seedRecordPond() => SharedPreferences.setMockInitialValues({
+  'bluetrace.active-farm.v1:demo': 'farm',
+  'aqualedger.demo.farms.v1': [
+    jsonEncode({'id': 'farm', 'name': 'Pond farm'}),
+  ],
   QuickInputRepository.pondsKey: [jsonEncode(testRecordPond().data)],
 });
 Future<void> pumpRecordForm(
   WidgetTester tester, {
   bool feed = true,
+  QuickPond? pond,
   InventoryRepository? repo,
   DateTime Function()? now,
   double textScale = 1,
@@ -59,9 +64,9 @@ Future<void> pumpRecordForm(
         theme: AquaTheme.light,
         home: Scaffold(
           body: feed
-              ? QuickFeedForm(pond: testRecordPond(), now: now)
+              ? QuickFeedForm(pond: pond ?? testRecordPond(), now: now)
               : QuickRecordForm(
-                  pond: testRecordPond(),
+                  pond: pond ?? testRecordPond(),
                   kind: QuickInputKind.treatment,
                 ),
         ),

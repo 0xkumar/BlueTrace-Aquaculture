@@ -1,3 +1,5 @@
+import 'farm_workspace.dart';
+import 'seed_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -19,7 +21,7 @@ String referencePriceDay(DateTime now) => now
 
 final farmerDashboardRepositoryProvider = Provider((ref) {
   ref.watch(authUserIdProvider);
-  return FarmerDashboardRepository();
+  return FarmerDashboardRepository(farm: ref.watch(activeFarmProvider.future));
 });
 final todayReferencePricesProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(farmerDashboardRepositoryProvider).todayPrices(),
@@ -27,9 +29,10 @@ final todayReferencePricesProvider = FutureProvider.autoDispose(
 );
 
 class FarmerDashboardRepository {
-  FarmerDashboardRepository({bool? demo, this.client})
+  FarmerDashboardRepository({bool? demo, this.client, this.farm})
     : demo = demo ?? AppConfig.demoMode;
   final bool demo;
+  final Future<FarmChoice?>? farm;
   final SupabaseClient? client;
   SupabaseClient get db => client ?? Supabase.instance.client;
 
@@ -37,6 +40,10 @@ class FarmerDashboardRepository {
     List<PondSummary> ponds,
     AppRepository repository,
   ) async {
+    final selected = farm == null ? null : await farm;
+    if (farm != null && selected == null) {
+      return FarmOverviewTotals.fromInputs([], prices: []);
+    }
     final List<RunningFarmPondData> inputs;
     if (demo) {
       inputs = await _demoOverviewInputs(ponds, repository);
@@ -44,7 +51,12 @@ class FarmerDashboardRepository {
       dynamic result;
       try {
         result = await db
-            .rpc('get_running_farm_overview_inputs')
+            .rpc(
+              selected == null
+                  ? 'get_running_farm_overview_inputs'
+                  : 'get_farm_overview_inputs',
+              params: selected == null ? {} : {'p_farm': selected.id},
+            )
             .timeout(const Duration(seconds: 30));
       } on PostgrestException catch (error) {
         if (error.code == 'PGRST202' || error.code == '42883') {
@@ -59,12 +71,18 @@ class FarmerDashboardRepository {
           'Running farm totals could not be verified.',
         );
       }
-      inputs = result.map((row) {
-        if (row is! Map) {
-          throw const FormatException('A running pond could not be verified.');
-        }
-        return RunningFarmPondData.fromJson(Map<String, dynamic>.from(row));
-      }).toList();
+      final selectedPonds = ponds.map((pond) => pond.id).toSet();
+      inputs = result
+          .map((row) {
+            if (row is! Map) {
+              throw const FormatException(
+                'A running pond could not be verified.',
+              );
+            }
+            return RunningFarmPondData.fromJson(Map<String, dynamic>.from(row));
+          })
+          .where((pond) => farm == null || selectedPonds.contains(pond.pondId))
+          .toList();
     }
 
     List<ReferencePrice>? prices;

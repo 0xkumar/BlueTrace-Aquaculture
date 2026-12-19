@@ -2,14 +2,17 @@ import '../features/farmer/reports/reports_screen.dart';
 import 'package:flutter/material.dart' show MaterialPage, MediaQuery;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../features/support/expert_screens.dart';
+import '../features/blogs/cultivation_blog.dart';
+import '../features/blogs/cultivation_blogs_screen.dart';
 import '../features/support/community_screens.dart';
 import 'package:go_router/go_router.dart';
 import '../core/config/app_config.dart';
 import '../core/widgets/page_navigation.dart';
+import '../core/widgets/farm_page_scope.dart';
 import '../core/widgets/keyboard_back_navigation.dart';
 import '../features/farmer/chart_calculator_screen.dart';
 import '../features/farmer/today_prices_screen.dart';
+import '../features/farmer/farm_activity_screen.dart';
 import '../features/farmer/quick_input_screen.dart';
 import '../features/farmer/quick_cycle_screen.dart';
 import '../features/farmer/inventory_screen.dart';
@@ -25,6 +28,7 @@ import '../features/auth/auth_screens.dart';
 import '../features/auth/startup_screen.dart';
 import '../features/farmer/farmer_screens.dart';
 import '../features/farmer/farm_settings_screen.dart';
+import '../features/farmer/farm_workspace_screen.dart';
 import '../features/farmer/edit_pond_blocks_screen.dart';
 import '../features/farmer/pond_history_screen.dart' as redesigned_history;
 import '../features/farmer/seed_screens.dart';
@@ -80,8 +84,8 @@ final appRouter = GoRouter(
       }
     }
 
-    if (path == '/farmer/market') return '/farmer/events-safety';
-    if (path == '/farmer/activity') return '/farmer/ask-expert';
+    if (path == '/farmer/market') return '/farmer/today-prices';
+    if (path == '/farmer/activity') return '/farmer/farm-activity';
     if (path.startsWith('/buyer/') &&
         ![
           '/buyer/home',
@@ -108,6 +112,19 @@ final appRouter = GoRouter(
                   const FarmerHomePlaceholderScreen(title: 'Hatcheries'),
             ),
             GoRoute(
+              path: '/farmer/blogs',
+              builder: (c, s) => CultivationBlogsScreen(
+                initialCategory: BlogCategory.fromSlug(
+                  s.uri.queryParameters['category'],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/farmer/blogs/:id',
+              builder: (c, s) =>
+                  CultivationBlogArticleScreen(id: s.pathParameters['id']!),
+            ),
+            GoRoute(
               path: '/farmer/news',
               builder: (c, s) => const FarmerHomePlaceholderScreen(
                 title: 'News',
@@ -123,6 +140,14 @@ final appRouter = GoRouter(
             ),
             GoRoute(
               path: '/farmer/farm-settings',
+              builder: (c, s) => const FarmWorkspaceScreen(),
+            ),
+            GoRoute(
+              path: '/farmer/create-farm',
+              builder: (c, s) => const FarmCreateScreen(),
+            ),
+            GoRoute(
+              path: '/farmer/reset-farm-data',
               builder: (c, s) => const FarmSettingsScreen(),
             ),
             GoRoute(
@@ -198,6 +223,10 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/farmer/today-prices',
               builder: (c, s) => const TodayPricesScreen(),
+            ),
+            GoRoute(
+              path: '/farmer/farm-activity',
+              builder: (c, s) => const FarmActivityScreen(),
             ),
             GoRoute(
               path: '/farmer/home',
@@ -298,10 +327,6 @@ final appRouter = GoRouter(
                   PondEconomicsScreen(pondId: s.pathParameters['id']!),
             ),
             GoRoute(
-              path: '/farmer/events-safety',
-              builder: (c, s) => const SafetyEventsScreen(),
-            ),
-            GoRoute(
               path: '/farmer/calculator',
               builder: (c, s) => const FarmerCalculatorScreen(),
             ),
@@ -325,15 +350,6 @@ final appRouter = GoRouter(
               path: '/farmer/ask-expert/:id',
               builder: (c, s) =>
                   CommunityThreadScreen(id: s.pathParameters['id']!),
-            ),
-            GoRoute(
-              path: '/farmer/guide/article/:id',
-              builder: (c, s) =>
-                  GuideArticleScreen(id: s.pathParameters['id']!),
-            ),
-            GoRoute(
-              path: '/farmer/events-safety/:id',
-              builder: (c, s) => SafetyEventScreen(id: s.pathParameters['id']!),
             ),
             GoRoute(
               path: '/technician/questions',
@@ -415,7 +431,10 @@ final appRouter = GoRouter(
               pageBuilder: (context, state) {
                 final child = PageNavigation(
                   path: state.uri.path,
-                  child: route.builder!(context, state),
+                  child: FarmPageScope(
+                    uri: state.uri,
+                    child: route.builder!(context, state),
+                  ),
                 );
                 if (state.extra == startupHandoff) {
                   return CustomTransitionPage<void>(

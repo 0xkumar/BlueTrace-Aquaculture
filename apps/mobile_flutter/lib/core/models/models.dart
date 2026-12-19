@@ -535,6 +535,10 @@ class PondInsightsData {
     this.feedDate,
     this.fcrBasisDate,
     this.fcrFrozen = false,
+    this.plCost,
+    this.transportationCost,
+    this.valuationCount,
+    this.valuationPricePerKg,
   });
   final DateTime? calculatedAt;
   final double? averageDailyFeedKg,
@@ -545,6 +549,20 @@ class PondInsightsData {
   final double? dailyGrowthG, weeklyGrowthG, fcr;
   final double? feedCost, applicationCost, otherExpenses, totalExpenditure;
   final double? estimatedStockValue;
+  final double? plCost, transportationCost;
+
+  // Financials groups transportation with PL while preserving ledger amounts.
+  double? get plAndTransportationCost =>
+      plCost == null || transportationCost == null
+      ? null
+      : plCost! + transportationCost!;
+  double? get otherExpensesExcludingTransportation =>
+      otherExpenses == null || transportationCost == null
+      ? null
+      : otherExpenses! - transportationCost!;
+
+  /// Count and rate selected by the same policy as [estimatedStockValue].
+  final double? valuationCount, valuationPricePerKg;
   final int? ruleVersion;
   final double? totalFeedKg;
   final bool totalFeedComplete;

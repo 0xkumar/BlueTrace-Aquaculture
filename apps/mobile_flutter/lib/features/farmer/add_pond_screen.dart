@@ -1,3 +1,4 @@
+import '../../core/data/farm_workspace.dart';
 import '../../core/widgets/session_draft.dart';
 import '../../core/widgets/aqua_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
     'name': name,
     'area': area,
     'depth': depth,
+    'location': location,
   };
   @override
   List<SessionDraftValue> get sessionDraftBindings => [
@@ -66,6 +68,7 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
   final name = TextEditingController();
   final area = TextEditingController();
   final depth = TextEditingController();
+  final location = TextEditingController();
   String areaUnit = 'acre', depthUnit = 'feet';
   String pondId = const Uuid().v4();
   String? farmId, error;
@@ -78,6 +81,7 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
     name.dispose();
     area.dispose();
     depth.dispose();
+    location.dispose();
     super.dispose();
   }
 
@@ -129,6 +133,7 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
               areaUnit: areaUnit,
               depth: pondDepth,
               depthUnit: depthUnit,
+              locationText: location.text,
               mapBoundary: mapBoundary,
             ),
       );
@@ -163,8 +168,10 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
 
   @override
   Widget build(BuildContext context) {
-    final farms = ref.watch(seedFarmsProvider);
-    final choices = farms.asData?.value ?? <FarmChoice>[];
+    final farms = ref.watch(currentFarmChoicesProvider);
+    final choices = (farms.asData?.value ?? <FarmChoice>[])
+        .where((farm) => farm.isOwner)
+        .toList();
     if (farmId == null && choices.length == 1) farmId = choices.single.id;
     final selected = choices.where((f) => f.id == farmId).firstOrNull;
     return Scaffold(
@@ -245,6 +252,21 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
                       const {'feet': 'Feet', 'meters': 'Meters'},
                       (unit) => setState(() => depthUnit = unit),
                     ),
+                    CompactRecordLabel(
+                      'Location (optional)',
+                      TextField(
+                        key: const ValueKey('pond-location-text'),
+                        controller: location,
+                        enabled: !busy,
+                        maxLength: 160,
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.done,
+                        style: CompactRecordControls.value,
+                        decoration: PondFormControls.input(
+                          'Enter village, area or landmark',
+                        ).copyWith(counterText: ''),
+                      ),
+                    ),
                     PondBoundaryField(
                       value: mapBoundary,
                       error: boundaryError,
@@ -297,9 +319,7 @@ class _AddPondScreenState extends ConsumerState<AddPondScreen>
       controller: controller,
       enabled: !busy,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      textInputAction: key == 'pond-area'
-          ? TextInputAction.next
-          : TextInputAction.done,
+      textInputAction: TextInputAction.next,
       style: CompactRecordControls.value,
       decoration: PondFormControls.input('Enter ${label.toLowerCase()}')
           .copyWith(

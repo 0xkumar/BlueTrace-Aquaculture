@@ -94,7 +94,7 @@ void main() {
         ProviderScope(
           overrides: [
             pondsProvider.overrideWith((ref) async => [pond]),
-            seedPurchasesProvider.overrideWith((ref) async => [purchase]),
+            farmSeedPurchasesProvider.overrideWith((ref) async => [purchase]),
           ],
           child: MaterialApp(
             theme: AquaTheme.light,

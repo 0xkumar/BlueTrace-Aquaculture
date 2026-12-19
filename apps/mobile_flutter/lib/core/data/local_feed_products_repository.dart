@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'session_provider.dart';
+import 'farm_local_data.dart';
 
 String cleanFeedProductName(String name) =>
     name.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -15,19 +16,37 @@ final localFeedProductsProvider = FutureProvider.autoDispose((ref) {
   return ref.watch(localFeedProductsRepositoryProvider).products();
 });
 
+final farmFeedProductsRepositoryProvider =
+    Provider.family<LocalFeedProductsRepository, String>(
+      (ref, farm) => LocalFeedProductsRepository(
+        accountId: ref.watch(authUserIdProvider) ?? 'demo',
+        farmId: farm,
+      ),
+    );
+final farmFeedProductsProvider = FutureProvider.autoDispose
+    .family<List<String>, String>(
+      (ref, farm) =>
+          ref.watch(farmFeedProductsRepositoryProvider(farm)).products(),
+    );
+
 /// Device-only picker choices, isolated between signed-in accounts.
 class LocalFeedProductsRepository {
   LocalFeedProductsRepository({
     required String accountId,
     String storagePrefix = 'aqualedger.feed-products.local.v1',
-  }) : storageKey = '$storagePrefix:$accountId';
+    this.farmId,
+  }) : storageKey = farmId == null
+           ? '$storagePrefix:$accountId'
+           : '$storagePrefix:$accountId:farm:$farmId';
+  final String? farmId;
   final String storageKey;
-  Future<void> _writes = Future.value();
 
   Future<List<String>> products() async {
     final prefs = await SharedPreferences.getInstance();
+    FarmLocalData.assertActive(prefs, farmId);
     final unique = <String, String>{};
-    for (final raw in prefs.getStringList(storageKey) ?? <String>[]) {
+    final stored = prefs.getStringList(storageKey) ?? <String>[];
+    for (final raw in stored) {
       final name = cleanFeedProductName(raw);
       if (name.isNotEmpty && name.length <= 120) {
         unique.putIfAbsent(feedProductNameKey(name), () => name);
@@ -38,7 +57,7 @@ class LocalFeedProductsRepository {
   }
 
   Future<String> add(String raw) {
-    final result = _writes.then((_) async {
+    return FarmLocalData.serialized(() async {
       final name = cleanFeedProductName(raw);
       if (name.isEmpty || name.length > 120) {
         throw const FormatException(
@@ -64,10 +83,5 @@ class LocalFeedProductsRepository {
       }
       return name;
     });
-    _writes = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace stack) {},
-    );
-    return result;
   }
 }

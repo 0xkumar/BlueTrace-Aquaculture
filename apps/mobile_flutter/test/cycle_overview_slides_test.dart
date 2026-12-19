@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aqualedger_mobile/core/data/running_pond_cycle_provider.dart';
 import 'fixtures/running_cycle.dart';
 import 'dart:async';
@@ -165,6 +166,7 @@ int selectedPage(WidgetTester tester) =>
     DefaultTabController.of(tester.element(find.byType(TabBarView))).index;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
     'overview-entry history uses compact cycle designs without adding Overview',
     (tester) async {
@@ -195,7 +197,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(Tab), findsNWidgets(8));
+      expect(find.byType(Tab), findsNWidgets(9));
       expect(selectedPage(tester), 0);
       expect(find.text('Overview'), findsNothing);
       expect(find.text('Feed'), findsOneWidget);
@@ -217,7 +219,7 @@ void main() {
         tester,
         const PondCycleOverviewScreen(pondId: 'pond-a', cycleId: 'old-crop'),
       );
-      expect(find.byType(Tab), findsNWidgets(9));
+      expect(find.byType(Tab), findsNWidgets(10));
       expect(selectedPage(tester), 0);
       expect(find.text('Overview'), findsOneWidget);
       expect(find.text('Cycle Expenses'), findsOneWidget);
@@ -267,7 +269,7 @@ void main() {
     },
   );
 
-  for (var record = 0; record < 8; record++) {
+  for (var record = 0; record < 9; record++) {
     testWidgets('record deep link index $record preserves its destination', (
       tester,
     ) async {
@@ -279,8 +281,9 @@ void main() {
           initialIndex: record,
         ),
       );
-      expect(find.byType(Tab), findsNWidgets(9));
-      expect(selectedPage(tester), record + 1);
+      expect(find.byType(Tab), findsNWidgets(10));
+      const destinations = [1, 2, 4, 5, 6, 7, 8, 9, 3];
+      expect(selectedPage(tester), destinations[record]);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
@@ -299,7 +302,7 @@ void main() {
         settle: false,
       );
       await tester.pump();
-      expect(find.byType(Tab), findsNWidgets(9));
+      expect(find.byType(Tab), findsNWidgets(10));
       expect(selectedPage(tester), 0);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       first.complete(overviewArchive());
@@ -310,7 +313,7 @@ void main() {
           .onRefresh();
       await tester.pump();
       expect(calls, 2);
-      expect(find.byType(Tab), findsNWidgets(9));
+      expect(find.byType(Tab), findsNWidgets(10));
       expect(selectedPage(tester), 0);
       second.complete(overviewArchive());
       await refreshing;

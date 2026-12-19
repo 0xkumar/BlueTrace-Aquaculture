@@ -198,7 +198,7 @@ Future<void> pumpPlForm(
 Future<void> fillPlForm(WidgetTester tester) async {
   await enterPl(tester, 'purchased', '100000');
   await enterPl(tester, 'bonus', '10000');
-  await enterPl(tester, 'each-price', '0.35');
+  await enterPl(tester, 'each-price', '35');
   await enterPl(tester, 'transport', '1500');
 }
 
@@ -209,7 +209,7 @@ void main() {
     'changing the PL price unit does not restore the completed price input',
     (tester) async {
       await pumpPlForm(tester, FormPlRepository());
-      await enterPl(tester, 'each-price', '0.35');
+      await enterPl(tester, 'each-price', '35');
       final priceInput = tester.widget<EditableText>(
         find.descendant(
           of: plField('each-price'),
@@ -217,8 +217,8 @@ void main() {
         ),
       );
       expect(priceInput.focusNode.hasFocus, isTrue);
-      await choosePlUnit(tester, 'Paise');
-      expect(plText(tester, 'each-price'), '35');
+      await choosePlUnit(tester, 'Rupees');
+      expect(plText(tester, 'each-price'), '0.35');
       expect(priceInput.focusNode.hasFocus, isFalse);
       expect(tester.testTextInput.isVisible, isFalse);
       expect(tester.takeException(), isNull);
@@ -292,20 +292,25 @@ void main() {
     'PL totals charge purchased only, preserve unit value and remain automatic',
     (tester) async {
       await pumpPlForm(tester, FormPlRepository());
+      await revealPl(tester, plUnit);
+      expect(
+        tester.widget<AquaDropdownFormField<bool>>(plUnit).initialValue,
+        isTrue,
+      );
       await fillPlForm(tester);
       await revealPl(tester, plField('total-price'));
       expect(plText(tester, 'total-price'), '35000.00');
       await revealPl(tester, plField('total'), delta: -180);
       expect(plText(tester, 'total'), '110000');
-      await choosePlUnit(tester, 'Paise');
-      expect(plText(tester, 'each-price'), '35');
+      await choosePlUnit(tester, 'Rupees');
+      expect(plText(tester, 'each-price'), '0.35');
       expect(plText(tester, 'total-price'), '35000.00');
-      await enterPl(tester, 'each-price', '40');
+      await enterPl(tester, 'each-price', '0.40');
       expect(plText(tester, 'total-price'), '40000.00');
       await enterPl(tester, 'purchased', '200000');
       await enterPl(tester, 'bonus', '20000');
-      await choosePlUnit(tester, 'Rupees');
-      expect(plText(tester, 'each-price'), '0.4');
+      await choosePlUnit(tester, 'Paise');
+      expect(plText(tester, 'each-price'), '40');
       expect(plText(tester, 'total-price'), '80000.00');
       expect(plReadOnly(tester, 'total-price'), isTrue);
       expect(plField('use-calculated'), findsNothing);
@@ -319,7 +324,7 @@ void main() {
       await pumpPlForm(tester, FormPlRepository());
       await enterPl(tester, 'purchased', '200000');
       await enterPl(tester, 'bonus', '50000');
-      await enterPl(tester, 'each-price', '0.35');
+      await enterPl(tester, 'each-price', '35');
       await revealPl(tester, plField('total-price'));
       expect(plText(tester, 'total-price'), '70000.00');
       await enterPl(tester, 'transport', '25000');
@@ -335,8 +340,8 @@ void main() {
       await revealPl(tester, plField('effective-price'));
       expect(plText(tester, 'landed-cost'), '82500.00');
       expect(plText(tester, 'effective-price'), '0.4125');
-      await choosePlUnit(tester, 'Paise');
-      expect(plText(tester, 'each-price'), '35');
+      await choosePlUnit(tester, 'Rupees');
+      expect(plText(tester, 'each-price'), '0.35');
       await revealPl(tester, plField('effective-price'));
       expect(plText(tester, 'effective-price'), '0.4125');
       expect(tester.takeException(), isNull);
@@ -446,10 +451,10 @@ void main() {
       await pumpPlForm(tester, FormPlRepository());
       await enterPl(tester, 'purchased', '12345');
       await enterPl(tester, 'each-price', 'bad');
-      await choosePlUnit(tester, 'Paise');
+      await choosePlUnit(tester, 'Rupees');
       expect(
         tester.widget<AquaDropdownFormField<bool>>(plUnit).initialValue,
-        isFalse,
+        isTrue,
       );
       await chooseStoreCategory(tester, 'Other');
       await chooseStoreCategory(tester, 'PL Purchase');
@@ -499,7 +504,7 @@ void main() {
       await pumpPlForm(tester, repository, width: 320, scale: 1.4);
       await enterPl(tester, 'purchased', '1.5');
       await enterPl(tester, 'bonus', '-1');
-      await enterPl(tester, 'each-price', '0.35');
+      await enterPl(tester, 'each-price', '35');
       await enterPl(tester, 'transport', '12.345');
       await tester.tap(plField('save'));
       await tester.pumpAndSettle();
@@ -514,17 +519,17 @@ void main() {
       await enterPl(tester, 'transport', '12.34');
       await revealPl(tester, plField('purchased'), delta: -180);
       await revealPl(tester, plUnit);
-      final rupees = tester.renderObject<RenderParagraph>(
-        find.text('Rupees').last,
+      final paise = tester.renderObject<RenderParagraph>(
+        find.text('Paise').last,
       );
       expect(
-        rupees.getBoxesForSelection(
-          const TextSelection(baseOffset: 0, extentOffset: 6),
+        paise.getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 5),
         ),
         hasLength(1),
       );
-      await choosePlUnit(tester, 'Paise');
-      expect(plText(tester, 'each-price'), '35');
+      await choosePlUnit(tester, 'Rupees');
+      expect(plText(tester, 'each-price'), '0.35');
       expect(tester.takeException(), isNull);
     },
   );
@@ -561,7 +566,7 @@ void main() {
       await pumpPlForm(tester, FormPlRepository(), boundary: boundary);
       await enterPl(tester, 'purchased', '200000');
       await enterPl(tester, 'bonus', '50000');
-      await enterPl(tester, 'each-price', '0.35');
+      await enterPl(tester, 'each-price', '35');
       await enterPl(tester, 'transport', '25000');
       Future<void> capture(String name) async {
         await tester.runAsync(() async {
@@ -573,7 +578,8 @@ void main() {
             format: ui.ImageByteFormat.png,
           );
           final directory = Directory(
-            '../../preview/pl-landed-cost-implemented',
+            Platform.environment['PL_PURCHASE_CAPTURE_DIRECTORY'] ??
+                '../../preview/pl-landed-cost-implemented',
           )..createSync(recursive: true);
           await File(
             '${directory.path}/$name.png',

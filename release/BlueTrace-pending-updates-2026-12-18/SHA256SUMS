@@ -1,0 +1,6 @@
+cff72ffafd79414162c234d6fb91ef0d9e7a207a7ec21ff7c034bfae0a038ae1  01-pond-access-and-validation.sql
+8a647c0d69a4027832f3eb5063e69d6e96dc221e34604595bdcf2989bdba47f2  02-application-timestamps.sql
+b743b0afa5192b6ea79d4c6a7ae5006285a3915dd3af474a85d7b4999565bef2  03-saved-report-filters.sql
+71fcb794ecd105eb9fdea03e898f04f14178570c6158e9f4b9c2bcd97bc8ce90  04-store-purchase-dates.sql
+65197f684ed958f7569f0cb0c2e8efe5f2b40680d6d78e5d940f61be4181e89f  05-feed-bag-weights.sql
+5294eccb6404cbbe8c19e0add3a7f5235bdbc91da76f6e8a40f25e67875c75ec  06-api-permissions.sql

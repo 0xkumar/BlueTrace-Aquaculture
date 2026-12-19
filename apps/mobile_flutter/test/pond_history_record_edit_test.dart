@@ -662,15 +662,12 @@ void main() {
       Future<List<String>> headingOrder() async {
         final positions = <(String, double)>[];
         final scrollable = find
-            .descendant(
-              of: find.byType(InlinePondRecordForm),
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Scrollable &&
-                    widget.axisDirection == AxisDirection.down,
-              ),
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
             )
-            .first;
+            .last;
         for (var session = 1; session <= 4; session++) {
           final heading = find.byKey(ValueKey('entry-heading-feed-2-$session'));
           await tester.scrollUntilVisible(heading, 180, scrollable: scrollable);
@@ -700,7 +697,7 @@ void main() {
       final fromHistory = await headingOrder();
       expect(fromHistory, ['Feed 1', 'Feed 2', 'Feed 3', 'Feed 4']);
       await tester.pumpWidget(const SizedBox());
-      await pumpRecordForm(tester, repo: repo);
+      await pumpRecordForm(tester, repo: repo, pond: pond);
       await tester.tap(find.byKey(const ValueKey('feed-date')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('${selectedDay.day}').last);

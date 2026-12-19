@@ -223,7 +223,7 @@ void main() {
     final data = fixture();
     (data['archive'] as Map)['transfers'] = [
       {
-        'shift_date': date(stocked.add(const Duration(days: 40))),
+        'shift_date': date(stocked.add(const Duration(days: 39))),
         'source_pond_id': 'pond',
         'destination_pond_id': null,
         'pl_shifted': 10000,

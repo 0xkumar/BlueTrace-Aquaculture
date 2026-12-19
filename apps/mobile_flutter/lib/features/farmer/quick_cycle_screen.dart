@@ -1,3 +1,4 @@
+import '../../core/data/farm_workspace.dart';
 import '../../core/widgets/session_draft.dart';
 import 'dart:convert';
 import '../../core/widgets/aqua_dropdown.dart';
@@ -610,7 +611,7 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
       setState(() => hatcheryError = e.message);
       return;
     }
-    final repository = ref.read(localHatcheriesRepositoryProvider);
+    final repository = ref.read(farmHatcheriesRepositoryProvider(pond!.farmId));
     final revision = formRevision;
     setState(() {
       addingHatchery = true;
@@ -621,10 +622,13 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
       final name = await rememberHatchery(chosen, adminNames, repository);
       if (!mounted ||
           revision != formRevision ||
-          !identical(repository, ref.read(localHatcheriesRepositoryProvider))) {
+          !identical(
+            repository,
+            ref.read(farmHatcheriesRepositoryProvider(pond!.farmId)),
+          )) {
         return;
       }
-      ref.invalidate(localHatcheriesProvider);
+      ref.invalidate(farmHatcheriesProvider(pond!.farmId));
       setState(() {
         hatchery.text = name;
         enteringHatchery = !showPicker;
@@ -696,7 +700,9 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
       error = null;
     });
     final repo = ref.read(quickInputRepositoryProvider);
-    final localHatcheries = ref.read(localHatcheriesRepositoryProvider);
+    final localHatcheries = ref.read(
+      farmHatcheriesRepositoryProvider(pond!.farmId),
+    );
     try {
       if (enteringHatchery) {
         final name = await rememberHatchery(
@@ -714,12 +720,12 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
             !identical(repo, ref.read(quickInputRepositoryProvider)) ||
             !identical(
               localHatcheries,
-              ref.read(localHatcheriesRepositoryProvider),
+              ref.read(farmHatcheriesRepositoryProvider(pond!.farmId)),
             )) {
           return;
         }
         hatchery.text = name;
-        ref.invalidate(localHatcheriesProvider);
+        ref.invalidate(farmHatcheriesProvider(pond!.farmId));
       }
       // The atomic cycle RPC owns balance validation, including unchanged
       // retries after a response is lost and Store has already been debited.
@@ -972,8 +978,11 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
   Widget build(BuildContext context) {
     final selected = pond;
     final known = ref.watch(hatcheriesProvider).value ?? <HatcherySummary>[];
-    final local = ref.watch(localHatcheriesProvider).value ?? <String>[];
-    final farms = ref.watch(seedFarmsProvider).value;
+    final local = selected == null
+        ? <String>[]
+        : ref.watch(farmHatcheriesProvider(selected.farmId)).value ??
+              <String>[];
+    final farms = ref.watch(currentFarmChoicesProvider).value;
     final farmName = farms
         ?.where((farm) => farm.id == selected?.farmId)
         .firstOrNull
@@ -981,7 +990,8 @@ class _QuickCycleScreenState extends ConsumerState<QuickCycleScreen>
     final owner =
         AppConfig.demoMode ||
         (selected != null &&
-            (farms?.any((farm) => farm.id == selected.farmId) ?? false));
+            (farms?.any((farm) => farm.id == selected.farmId && farm.isOwner) ??
+                false));
     return PopScope(
       canPop: !busy,
       child: Scaffold(

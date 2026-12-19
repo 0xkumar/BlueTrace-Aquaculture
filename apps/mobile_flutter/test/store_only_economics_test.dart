@@ -67,7 +67,11 @@ void main() {
       ], feed: true);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(QuickInputRepository.cyclesKey, [
-        jsonEncode({...pond.data, 'id': 'cycle', 'pond_id': pond.id}),
+        jsonEncode({
+          ...pond.data,
+          'id': '${pond.id}:${seedDate(pond.stockingDate!)}',
+          'pond_id': pond.id,
+        }),
       ]);
       await prefs.setStringList(QuickInputRepository.feedKey, [
         ...prefs.getStringList(QuickInputRepository.feedKey)!,

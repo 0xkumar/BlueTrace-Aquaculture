@@ -45,79 +45,38 @@ void main() {
     },
   );
 
-  test(
-    'live crop total filters by current stocking date and sums feed rows',
-    () async {
-      Uri? feedQuery;
-      final client = SupabaseClient(
-        'https://example.invalid',
-        'test-key',
-        httpClient: MockClient((request) async {
-          final table = request.url.pathSegments.last;
-          if (table == 'ponds') {
-            return http.Response(
-              jsonEncode({'stocking_date': '2026-10-01'}),
-              200,
-              headers: {'content-type': 'application/json'},
-              request: request,
-            );
-          }
-          if (table == 'pond_crop_cycles') {
-            return http.Response(
-              jsonEncode({'id': 'crop-current'}),
-              200,
-              headers: {'content-type': 'application/json'},
-              request: request,
-            );
-          }
-          if (table == 'pond_feed_entries') {
-            feedQuery = request.url;
-            return http.Response(
-              jsonEncode([
-                {'quantity_kg': 1.25},
-                {'quantity_kg': 2.75},
-              ]),
-              200,
-              headers: {'content-type': 'application/json'},
-              request: request,
-            );
-          }
-          if (table == 'pond_nursery_transfers') {
-            return http.Response(
-              jsonEncode([
-                {
-                  'source_pond_id': 'pond-1',
-                  'source_crop_id': 'crop-current',
-                  'destination_pond_id': 'pond-2',
-                  'destination_crop_id': 'crop-target',
-                  'inherited_feed_kg': 1.5,
-                },
-                {
-                  'source_pond_id': 'pond-1',
-                  'source_crop_id': 'crop-previous',
-                  'destination_pond_id': 'pond-3',
-                  'destination_crop_id': 'crop-older',
-                  'inherited_feed_kg': 20,
-                },
-              ]),
-              200,
-              headers: {'content-type': 'application/json'},
-              request: request,
-            );
-          }
-          throw StateError('Unexpected request: ${request.url}');
-        }),
-      );
-      addTearDown(client.dispose);
-      final repository = PondOverviewRepository(demo: false, client: client);
-      final breakdown = await repository.cropFeedBreakdown('pond-1');
-      expect(breakdown?.actualFeedKg, 4);
-      expect(breakdown?.transferredOutKg, 1.5);
-      expect(breakdown?.totalKg, 2.5);
-      expect(feedQuery?.queryParameters['pond_id'], 'eq.pond-1');
-      expect(feedQuery?.queryParameters['feed_date'], 'gte.2026-10-01');
-    },
-  );
+  test('live crop total uses the crop-scoped net feed RPC', () async {
+    Map<String, dynamic>? params;
+    final client = SupabaseClient(
+      'https://example.invalid',
+      'test-key',
+      httpClient: MockClient((request) async {
+        expect(request.url.pathSegments.last, 'get_pond_crop_feed_breakdown');
+        params = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'crop_id': 'current',
+            'actual_feed_kg': 54,
+            'carried_in_kg': 0,
+            'transferred_out_kg': 10.8,
+            'total_kg': 43.2,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final breakdown = await PondOverviewRepository(
+      demo: false,
+      client: client,
+    ).cropFeedBreakdown('pond-1');
+    expect(params, {'p_pond': 'pond-1'});
+    expect(breakdown?.actualFeedKg, 54);
+    expect(breakdown?.transferredOutKg, 10.8);
+    expect(breakdown?.totalKg, 43.2);
+  });
 
   test(
     'demo transfer conserves crop feed across source and destination',

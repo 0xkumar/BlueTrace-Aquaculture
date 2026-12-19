@@ -719,6 +719,8 @@ extension StoreEditRepository on InventoryRepository {
           .where(
             (row) => feeding
                 ? row['pond_id'] == usage['pond_id'] &&
+                      (row['crop_id'] == null ||
+                          row['crop_id'] == usage['crop_id']) &&
                       row['feed_date'] == usage['activity_date'] &&
                       row['inventory_product_id'] == usage['product_id']
                 : 'treatment:${row['id']}' == usage['key'],

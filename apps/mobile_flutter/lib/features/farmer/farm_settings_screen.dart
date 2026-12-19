@@ -1,3 +1,4 @@
+import '../../core/data/farm_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,8 +15,14 @@ import '../../core/data/quick_input_repository.dart';
 import '../../core/data/reports_repository.dart';
 import '../../core/data/seed_repository.dart';
 import '../../core/data/store_pl_repository.dart';
+import '../../core/data/local_feed_products_repository.dart';
+import '../../core/data/local_treatment_products_repository.dart';
+import '../../core/data/local_store_brands_repository.dart';
+import '../../core/data/local_hatcheries_repository.dart';
+import '../../core/data/local_crops_repository.dart';
 import '../../core/widgets/session_draft.dart';
 import '../../core/widgets/form_control_design.dart';
+import '../../core/widgets/page_navigation.dart';
 
 class FarmSettingsScreen extends ConsumerStatefulWidget {
   const FarmSettingsScreen({super.key});
@@ -66,7 +73,9 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
       preview = null;
     });
     try {
-      final values = await ref.read(seedRepositoryProvider).farms();
+      final values = (await ref.read(
+        currentFarmChoicesProvider.future,
+      )).where((farm) => farm.isOwner).toList();
       final farm =
           values.where((f) => f.id == selected?.id).firstOrNull ??
           values.firstOrNull;
@@ -98,6 +107,9 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
 
   Future<void> _reset() async {
     final farm = selected;
+    final selectionVersion = ref
+        .read(activeFarmProvider.notifier)
+        .selectionVersion;
     if (farm == null ||
         preview == null ||
         confirmation.text != farm.name ||
@@ -140,7 +152,7 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
       error = null;
     });
     try {
-      await ref
+      final replacement = await ref
           .read(farmResetRepositoryProvider)
           .reset(farm: farm, confirmation: confirmation.text, request: request);
       if (!mounted) return;
@@ -150,6 +162,13 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
       ref.invalidate(appRepositoryProvider);
       ref.invalidate(seedRepositoryProvider);
       ref.invalidate(seedFarmsProvider);
+      await ref.read(seedFarmsProvider.future);
+      await ref.read(activeFarmProvider.future);
+      if (ref.read(activeFarmProvider.notifier).selectionVersion ==
+          selectionVersion) {
+        await ref.read(activeFarmProvider.notifier).select(replacement);
+      }
+      if (!mounted) return;
       ref.invalidate(seedPurchasesProvider);
       ref.invalidate(seedStocksProvider);
       ref.invalidate(quickInputRepositoryProvider);
@@ -159,6 +178,15 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
       ref.invalidate(reportsRepositoryProvider);
       ref.invalidate(inventoryRepositoryProvider);
       ref.invalidate(storePlRepositoryProvider);
+      ref.invalidate(localFeedProductsProvider);
+      ref.invalidate(localTreatmentProductsProvider);
+      ref.invalidate(localStoreBrandsProvider);
+      ref.invalidate(localHatcheriesProvider);
+      ref.invalidate(localCropsProvider);
+      ref.invalidate(farmFeedProductsProvider);
+      ref.invalidate(farmTreatmentProductsProvider);
+      ref.invalidate(farmStoreBrandsProvider);
+      ref.invalidate(farmHatcheriesProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Farm reset complete. Add a pond to start again.'),
@@ -190,6 +218,7 @@ class _FarmSettingsState extends ConsumerState<FarmSettingsScreen> {
       child: Scaffold(
         backgroundColor: AquaColors.surface,
         appBar: AppBar(
+          leading: pageBackButton(context),
           backgroundColor: AquaColors.surface,
           title: const Text('Reset farm data'),
           titleTextStyle: text.titleMedium?.copyWith(color: AquaColors.ink),

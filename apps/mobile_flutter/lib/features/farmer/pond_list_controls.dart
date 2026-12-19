@@ -115,12 +115,15 @@ Future<PondFilterSelection<T>?> showPondListFilterSheet<T>({
   required String currentName,
   required PondFilterSelection<T> initial,
   required T primaryView,
+  T? fixedDocView,
   required T blocksView,
   required List<PondFilterChoice<T>> choices,
   required Map<String, String> blocks,
 }) {
   var draftView = initial.view;
   var draftSort = initial.sort;
+  PondListSort displayedSort() =>
+      draftView == fixedDocView ? PondListSort.doc : draftSort;
   var draftBlock = blocks.containsKey(initial.blockId) ? initial.blockId : null;
   return showModalBottomSheet<PondFilterSelection<T>>(
     context: context,
@@ -248,8 +251,8 @@ Future<PondFilterSelection<T>?> showPondListFilterSheet<T>({
                 KeyedSubtree(
                   key: const ValueKey('pond-list-sort'),
                   child: DropdownButtonFormField<PondListSort>(
-                    key: ValueKey('pond-list-sort-${draftSort.name}'),
-                    initialValue: draftSort,
+                    key: ValueKey('pond-list-sort-${displayedSort().name}'),
+                    initialValue: displayedSort(),
                     isExpanded: true,
                     decoration: CompactRecordControls.input('Sort By'),
                     style: CompactRecordControls.value,
@@ -263,11 +266,13 @@ Future<PondFilterSelection<T>?> showPondListFilterSheet<T>({
                           ),
                         ),
                     ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        update(() => draftSort = value);
-                      }
-                    },
+                    onChanged: draftView == fixedDocView
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              update(() => draftSort = value);
+                            }
+                          },
                   ),
                 ),
                 const SizedBox(height: 20),

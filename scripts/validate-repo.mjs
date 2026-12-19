@@ -46,7 +46,9 @@ const countProtocol=fs.readFileSync(path.join(root,'apps/mobile_flutter/lib/core
 assert.match(countProtocol,/optionalFromDoc = 31/,'count becomes optional at DOC 31');
 assert.match(countProtocol,/requiredFromDoc = 46/,'count stays optional through DOC 45 and becomes required at DOC 46');
 const prohibited=[];
-for(const rel of walk(root)) { if(/node_modules|\.git/.test(rel)) continue; const full=path.join(root,rel); if(!fs.statSync(full).isFile()) continue; const txt=fs.readFileSync(full,'utf8'); if(/service_role\s*=\s*['\"][A-Za-z0-9._-]{20,}/i.test(txt)) prohibited.push(rel); }
+const generatedDirectories=new Set(['.git','node_modules','.dart_tool','build','.next','Pods','DerivedData']);
+const binaryExtensions=new Set(['.apk','.aab','.png','.jpg','.jpeg','.webp','.gif','.ico','.ttf','.otf','.woff','.woff2','.zip','.gz','.pdf','.so','.dill','.jar','.class','.bin']);
+for(const rel of walk(root)) { if(/node_modules|\.git/.test(rel)) continue; const full=path.join(root,rel); if(!fs.statSync(full).isFile() || binaryExtensions.has(path.extname(rel).toLowerCase())) continue; const txt=fs.readFileSync(full,'utf8'); if(/service_role\s*=\s*['\"][A-Za-z0-9._-]{20,}/i.test(txt)) prohibited.push(rel); }
 assert.deepEqual(prohibited,[],`Potential embedded secret in ${prohibited.join(', ')}`);
 console.log(`Repository validation passed (${mustExist.length} required artifacts, RLS/transactional checks, secret scan).`);
-function* walk(dir,prefix=''){ for(const e of fs.readdirSync(dir,{withFileTypes:true})){ const rel=path.join(prefix,e.name); if(e.isDirectory()) yield* walk(path.join(dir,e.name),rel); else yield rel; } }
+function* walk(dir,prefix=''){ for(const e of fs.readdirSync(dir,{withFileTypes:true})){ const rel=path.join(prefix,e.name); if(e.isDirectory()){ if(!generatedDirectories.has(e.name)) yield* walk(path.join(dir,e.name),rel); } else yield rel; } }

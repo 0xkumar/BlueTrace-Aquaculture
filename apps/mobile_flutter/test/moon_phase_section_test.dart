@@ -83,7 +83,8 @@ Future<void> _capture(WidgetTester t, GlobalKey key, String name) async {
     final image = await render.toImage(pixelRatio: 2);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     final folder = Directory(
-      '../../preview/pearl-line-warning-implemented-20261211',
+      Platform.environment['BLUETRACE_MOON_CAPTURE_DIR'] ??
+          '../../preview/moon-height-reduced-20261214',
     );
     folder.createSync(recursive: true);
     await File(
@@ -91,6 +92,22 @@ Future<void> _capture(WidgetTester t, GlobalKey key, String name) async {
     ).writeAsBytes(bytes!.buffer.asUint8List());
     image.dispose();
   });
+}
+
+String _footerText(WidgetTester t, String key) {
+  final text = t.widget<Text>(find.byKey(ValueKey(key)));
+  return (text.data ?? text.textSpan!.toPlainText()).replaceAll('\u00a0', ' ');
+}
+
+void _expectFooter(
+  WidgetTester t, {
+  required String event,
+  required String day,
+  required String timing,
+}) {
+  expect(_footerText(t, 'moon-moulting-date'), event);
+  expect(_footerText(t, 'moon-event-day'), day);
+  expect(_footerText(t, 'moon-event-time'), timing);
 }
 
 void main() {
@@ -101,7 +118,7 @@ void main() {
     ('narrow-320', DateTime(2026, 12, 17, 4, 30), 320.0, 1.0),
     ('large-text-320', DateTime(2026, 12, 17, 4, 30), 320.0, 2.0),
   ]) {
-    testWidgets('Production matches approved Pearl Line $name pixels', (
+    testWidgets('Moon header and day rail retain approved $name pixels', (
       t,
     ) async {
       final boundary = await _mount(
@@ -111,19 +128,30 @@ void main() {
         scale: scale,
       );
       await _capture(t, boundary, 'approved-$name');
+      final unchangedRows =
+          ((t
+                          .getTopLeft(
+                            find.byKey(const ValueKey('moon-event-countdown')),
+                          )
+                          .dy -
+                      t.getTopLeft(find.byKey(boundary)).dy) *
+                  2)
+              .floor();
       final comparison = await t.runAsync(() async {
         final render =
             boundary.currentContext!.findRenderObject()
                 as RenderRepaintBoundary;
         final actual = await render.toImage(pixelRatio: 2);
         final original = await File(
-          '../../preview/pearl-line-warning-near-moon-20261211/$name.png',
+          '../../preview/moon-height-reduced-20261214/baselines/$name.png',
         ).readAsBytes();
         final codec = await ui.instantiateImageCodec(original);
         final frame = await codec.getNextFrame();
         final expected = frame.image;
         final sameDimensions =
-            actual.width == expected.width && actual.height == expected.height;
+            actual.width == expected.width &&
+            actual.height >= unchangedRows &&
+            expected.height >= unchangedRows;
         var differentBytes = -1;
         if (sameDimensions) {
           final a = (await actual.toByteData(
@@ -133,7 +161,7 @@ void main() {
             format: ui.ImageByteFormat.rawRgba,
           ))!.buffer.asUint8List();
           differentBytes = 0;
-          for (var i = 0; i < a.length; i++) {
+          for (var i = 0; i < actual.width * unchangedRows * 4; i++) {
             if (a[i] != b[i]) differentBytes++;
           }
         }
@@ -148,7 +176,7 @@ void main() {
       expect(
         comparison.$2,
         0,
-        reason: 'Match the actual approved native preview exactly',
+        reason: 'Keep the approved pixels above the revised event line',
       );
     });
   }
@@ -233,7 +261,20 @@ void main() {
       expect(find.text(snapshot.today.phaseName), findsNothing);
       expect(
         find.textContaining(
-          '${snapshot.moultingEvent.nameTelugu} on ',
+          '${snapshot.moultingEvent.nameTelugu} ',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Next event: ', findRichText: true),
+        findsNothing,
+      );
+      expect(
+        find.textContaining(
+          DateFormat(
+            'h:mm a',
+          ).format(snapshot.moultingEvent.at).replaceAll(' ', '\u00a0'),
           findRichText: true,
         ),
         findsOneWidget,
@@ -354,6 +395,39 @@ void main() {
           );
         }
       }
+      final eventLine = find.byKey(const ValueKey('moon-event-time'));
+      final eventRect = t.getRect(eventLine);
+      expect(eventRect.left, greaterThanOrEqualTo(card.left));
+      expect(eventRect.right, lessThanOrEqualTo(card.right));
+      expect(eventRect.bottom, lessThanOrEqualTo(card.bottom));
+      final footer = t.widget<Text>(eventLine).textSpan!.toPlainText();
+      final paragraph = t.renderObject<RenderParagraph>(
+        find.descendant(of: eventLine, matching: find.byType(RichText)),
+      );
+      final clockBoxes = paragraph.getBoxesForSelection(
+        TextSelection(
+          baseOffset: footer.lastIndexOf(' at ') + 4,
+          extentOffset: footer.length,
+        ),
+      );
+      expect(clockBoxes.map((box) => box.top).toSet(), hasLength(1));
+      final dayRect = t.getRect(find.byKey(const ValueKey('moon-event-day')));
+      expect(eventRect.top, greaterThanOrEqualTo(dayRect.bottom));
+      expect(eventRect.right, closeTo(dayRect.right, .1));
+      final spans = t.widget<Text>(eventLine).textSpan! as TextSpan;
+      final label = spans.children!.first as TextSpan;
+      final timingSize = t.widget<Text>(eventLine).style!.fontSize!;
+      expect(label.style!.fontSize!, lessThan(timingSize * .7));
+      final detail =
+          t
+                  .widget<Text>(
+                    find.byKey(const ValueKey('moon-moulting-date')),
+                  )
+                  .textSpan!
+              as TextSpan;
+      final eventName = detail.children![0] as TextSpan;
+      final dateLabel = detail.children![1] as TextSpan;
+      expect(dateLabel.style!.fontSize!, lessThan(eventName.style!.fontSize!));
       await _capture(t, key, 'card-${width.toInt()}-scale-$scale');
     });
   }
@@ -364,34 +438,104 @@ void main() {
       var now = DateTime.utc(2026, 12, 8, 23, 59, 58);
       await _mount(t, clock: () => now);
       expect(find.text('Today: 8 Dec 2026'), findsOneWidget);
-      expect(
-        find.textContaining('1 day left', findRichText: true),
-        findsOneWidget,
-      );
+      expect(_footerText(t, 'moon-event-day'), 'Tomorrow');
+      expect(_footerText(t, 'moon-event-time'), startsWith('Occurs at '));
       now = DateTime.utc(2026, 12, 9);
       await t.pump(const Duration(seconds: 2));
       expect(find.text('Today: 9 Dec 2026'), findsOneWidget);
-      expect(
-        find.textContaining('days left', findRichText: true),
-        findsNothing,
-      );
-      expect(find.text('Today'), findsNWidgets(2));
+      expect(_footerText(t, 'moon-event-day'), 'Today');
+      expect(_footerText(t, 'moon-event-time'), startsWith('Occurs at '));
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       now = DateTime.utc(2026, 12, 25, 12);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pump();
       expect(find.text('Today: 25 Dec 2026'), findsOneWidget);
-      expect(
-        find.textContaining('అష్టమి on ', findRichText: true),
-        findsOneWidget,
-      );
-      expect(find.text('5 days left'), findsOneWidget);
+      expect(_footerText(t, 'moon-moulting-date'), 'అష్టమి on 30 Dec');
+      expect(_footerText(t, 'moon-event-day'), '5 days left');
+      expect(_footerText(t, 'moon-event-time'), startsWith('Starts at '));
       expect(t.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'Home places Moon Phase after the existing Harvest Support banner',
+    'same-day Ashtami shows its start time beside the current tithi',
+    (t) async {
+      await _mount(t, clock: () => DateTime.utc(2026, 12, 16, 12));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('moon-tithi-Today')),
+          matching: find.text('సప్తమి'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('moon-tithi-Tomorrow')),
+          matching: find.text('అష్టమి'),
+        ),
+        findsOneWidget,
+      );
+      _expectFooter(
+        t,
+        event: 'అష్టమి on 16 Dec',
+        day: 'Today',
+        timing: 'Starts at 5:16 PM',
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  for (final (date, name, day, verb) in [
+    (DateTime.utc(2026, 12, 15, 23), 'అష్టమి', 'Tomorrow', 'Starts'),
+    (DateTime.utc(2026, 12, 17, 12), 'నవమి', 'Today', 'Starts'),
+    (DateTime.utc(2026, 12, 23, 12), 'పౌర్ణమి', 'Tomorrow', 'Occurs'),
+    (DateTime.utc(2026, 12, 8, 12), 'అమావాస్య', 'Tomorrow', 'Occurs'),
+  ]) {
+    testWidgets('upcoming event wording: $name $day $verb', (t) async {
+      await _mount(t, clock: () => date);
+      final event = LunarCalendar.snapshotAt(date).moultingEvent;
+      _expectFooter(
+        t,
+        event: '$name on ${DateFormat('d MMM').format(event.at)}',
+        day: day,
+        timing: '$verb at ${DateFormat('h:mm a').format(event.at)}',
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'minute refresh advances the upcoming event after Ashtami starts',
+    (t) async {
+      var now = DateTime.utc(2026, 12, 16, 17, 15, 59);
+      await _mount(t, clock: () => now);
+      _expectFooter(
+        t,
+        event: 'అష్టమి on 16 Dec',
+        day: 'Today',
+        timing: 'Starts at 5:16 PM',
+      );
+      now = DateTime.utc(2026, 12, 16, 17, 17);
+      await t.pump(const Duration(seconds: 1));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('moon-tithi-Today')),
+          matching: find.text('అష్టమి'),
+        ),
+        findsOneWidget,
+      );
+      _expectFooter(
+        t,
+        event: 'నవమి on 17 Dec',
+        day: 'Tomorrow',
+        timing: 'Starts at 5:56 PM',
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Home places Cultivation Blogs between Harvest Support and Moon Phase',
     (t) async {
       t.view.physicalSize = const Size(390, 844);
       t.view.devicePixelRatio = 1;
@@ -427,7 +571,11 @@ void main() {
         find.byKey(const ValueKey('home-harvest-banner')),
       );
       final moon = t.getRect(section);
-      expect(moon.top, closeTo(harvest.bottom + 16, .1));
+      final blogs = t.getRect(
+        find.byKey(const ValueKey('home-cultivation-blogs')),
+      );
+      expect(blogs.top, closeTo(harvest.bottom + 16, .1));
+      expect(moon.top, closeTo(blogs.bottom + 16, .1));
       expect(t.takeException(), isNull);
     },
   );

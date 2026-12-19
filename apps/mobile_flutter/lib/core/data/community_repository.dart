@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../config/app_config.dart';
-import 'expert_repository.dart';
+import 'community_topics.dart';
 
 class CommunityQuestion {
   const CommunityQuestion(this.data);
@@ -161,7 +161,7 @@ class CommunityRepository {
   Future<CommunityAccess> access() async {
     if (demo) {
       final prefs = await SharedPreferences.getInstance();
-      final id = prefs.getString(ExpertRepository.accountKey) ?? 'demo-farmer';
+      final id = prefs.getString(communityAccountKey) ?? 'demo-farmer';
       final blocks = await _rows(blocksKey);
       return CommunityAccess(
         id: id,
@@ -329,7 +329,7 @@ class CommunityRepository {
         title.trim().length > 160 ||
         body.trim().length < 10 ||
         body.trim().length > 5000 ||
-        !expertTopics.contains(topic) ||
+        !communityTopics.contains(topic) ||
         photos.length > 3) {
       throw const FormatException(
         'Check the title, details, category and up to three photos.',
@@ -592,7 +592,7 @@ class CommunityRepository {
             (title == null ||
                 title.trim().length < 5 ||
                 title.trim().length > 160 ||
-                !expertTopics.contains(topic)))) {
+                !communityTopics.contains(topic)))) {
       throw const FormatException('Check the text and category before saving.');
     }
     if (!demo) {

@@ -432,7 +432,7 @@ void main() {
   );
 
   testWidgets(
-    'Purchase History locks bag weight while quantity edits keep price and cost aligned',
+    'unused purchase permits bag corrections while quantity edits keep price and cost aligned',
     (tester) async {
       final repo = InventoryRepository(demo: true);
       await _feed(repo, 'bag-weight');
@@ -442,11 +442,13 @@ void main() {
       await _reveal(tester, selector);
       expect(
         tester.widget<AquaDropdownFormField<double>>(selector).onChanged,
-        isNull,
+        isNotNull,
       );
       await tester.tap(selector);
       await tester.pumpAndSettle();
-      expect(find.byType(PopupMenuItem<double>), findsNothing);
+      expect(find.text('10').last.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('25').last);
+      await tester.pumpAndSettle();
       expect(double.parse(await _fieldText(tester, 'price')), 1750);
       await _enter(tester, 'quantity', '3');
       await _save(tester);
@@ -462,7 +464,7 @@ void main() {
   );
 
   testWidgets(
-    'unused Feed stays fixed even when older history permits product correction',
+    'unused Feed corrections preserve quantities and the exact saved rate',
     (tester) async {
       final repo = InventoryRepository(demo: true);
       await _feed(
@@ -488,22 +490,25 @@ void main() {
       await _reveal(tester, feedNumber, delta: -160);
       expect(
         tester.widget<AquaDropdownFormField<String>>(feedNumber).onChanged,
-        isNull,
+        isNotNull,
       );
       await tester.tap(feedNumber);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3').last);
       await tester.pumpAndSettle();
       await _save(tester);
 
       final saved = (await repo.editHistory(_farm.id)).single;
-      expect(saved.feedCode, original.feedCode);
-      expect(saved.name, original.name);
+      expect(saved.feedCode, '3');
       expect(saved.quantity, 3);
       expect(saved.totalCost, 1);
       expect(saved.data['unit_cost'], original.data['unit_cost']);
       expect(saved.revision, 1);
-      final stock = await repo.stock(_farm.id);
+      final stock = (await repo.stock(
+        _farm.id,
+      )).where((item) => item.remaining > 0).toList();
       expect(stock, hasLength(1));
-      expect(stock.single.feedCode, original.feedCode);
+      expect(stock.single.feedCode, '3');
       expect(stock.single.remaining, 3);
       expect((await repo.stockHistory(_farm.id)).single.totalPrice, 1);
       expect(tester.takeException(), isNull);

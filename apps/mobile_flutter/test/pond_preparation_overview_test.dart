@@ -145,7 +145,7 @@ void main() {
       expect(metricValue('cost', '₹3,800.5'), findsOneWidget);
       expect(find.text('Current cycle'), findsNothing);
       expect(find.text('DOC 120'), findsNothing);
-      expect(find.text('Stocked PL'), findsOneWidget);
+      expect(overview.overviewText('PL —'), findsOneWidget);
     },
   );
 

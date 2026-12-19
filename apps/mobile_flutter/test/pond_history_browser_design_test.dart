@@ -158,6 +158,36 @@ Future<void> selectHistoryFilter(WidgetTester tester, String filter) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+    'History starts on All after the update, then remembers selection',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('aqualedger.pond-history.filter.v1:demo', 'blocks');
+      await showHistoryDesign(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('pond-list-filter')),
+          matching: find.text('All'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('3 ponds'), findsOneWidget);
+      await selectHistoryFilter(tester, 'blocks');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await showHistoryDesign(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('pond-list-filter')),
+          matching: find.text('Blocks'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('2 blocks'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('History filter survives reopening until manually changed', (
     tester,
   ) async {

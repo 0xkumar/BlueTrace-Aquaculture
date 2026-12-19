@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:aqualedger_mobile/core/data/seed_repository.dart';
 import 'package:aqualedger_mobile/core/data/running_pond_cycle_provider.dart';
 import 'fixtures/running_cycle.dart';
 import 'package:aqualedger_mobile/app/app.dart';
@@ -22,7 +24,18 @@ void main() {
   testWidgets('Home opens one old cycle through the actual app routes', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      SeedRepository.pondsKey: [
+        jsonEncode({
+          'id': 'pond-a',
+          'name': 'Pond A',
+          'farm_id': 'demo-farm',
+          'species': 'VANNAMEI',
+          'purchased_pl': 0,
+          'bonus_pl': 0,
+        }),
+      ],
+    });
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

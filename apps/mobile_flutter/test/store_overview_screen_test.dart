@@ -1,4 +1,5 @@
-import 'package:aqualedger_mobile/core/widgets/aqua_dropdown.dart';
+import 'package:aqualedger_mobile/core/data/farm_workspace.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -25,7 +26,22 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'store_record_tabs_test.dart' show chooseStoreCategory;
+
+class _TwoFarms extends SeedRepository {
+  @override
+  Future<List<FarmChoice>> farms() async => const [
+    FarmChoice('farm', 'Bluewater Farm'),
+    FarmChoice('second-farm', 'Second Farm'),
+  ];
+}
+
+Future<void> selectStoreFarm(WidgetTester tester) async {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(InventoryScreen)),
+  );
+  await container.read(activeFarmProvider.notifier).select('second-farm');
+  await tester.pumpAndSettle();
+}
 
 class _OverviewActivity extends StoreActivityRepository {
   _OverviewActivity()
@@ -175,12 +191,7 @@ Future<void> _pumpAccessOverview(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        seedFarmsProvider.overrideWith(
-          (ref) async => const [
-            FarmChoice('farm', 'Bluewater Farm'),
-            FarmChoice('second-farm', 'Second Farm'),
-          ],
-        ),
+        seedRepositoryProvider.overrideWithValue(_TwoFarms()),
         inventoryRepositoryProvider.overrideWithValue(repository),
         localStoreBrandsProvider.overrideWith((ref) async => <String>[]),
         for (final farm in ['farm', 'second-farm'])
@@ -205,6 +216,7 @@ Future<void> _pumpAccessOverview(
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   Future<void> pump(
     WidgetTester tester,
     Widget child, {
@@ -260,13 +272,13 @@ void main() {
   }
 
   testWidgets(
-    'Store three-dot menu opens read-only Activity for the selected farm',
+    'Store three-dot menu opens Store Activity for the selected farm',
     (tester) async {
       await pump(tester, const InventoryScreen());
       expect(find.byKey(const ValueKey('store-menu')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('store-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Activity'));
+      await tester.tap(find.text('Store Activity'));
       await tester.pumpAndSettle();
       expect(find.byType(StoreActivityScreen), findsOneWidget);
       expect(
@@ -336,10 +348,7 @@ void main() {
       const StoreAccess(canAdd: true, canRemove: true),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(AquaDropdownFormField<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Second Farm').last);
-    await tester.pumpAndSettle();
+    await selectStoreFarm(tester);
     expect(repository.accessRequests, ['farm', 'second-farm']);
     repository.permissions['second-farm']!.complete(
       const StoreAccess(canAdd: false, canRemove: false),
@@ -395,12 +404,14 @@ void main() {
       expect(find.text('Purchased PL available'), findsNothing);
       expect(find.text('Bonus PL available'), findsNothing);
       expect(find.text('No products in this category.'), findsNothing);
-      await tester.tap(find.widgetWithText(FilledButton, 'Add a Store Record'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Add PL'));
       await tester.pumpAndSettle();
       expect(find.byType(InventoryManageItemScreen), findsOneWidget);
-      expect(find.byKey(const ValueKey('store-pl-purchased')), findsNothing);
-      await chooseStoreCategory(tester, 'PL Purchase');
       expect(find.byKey(const ValueKey('store-pl-purchased')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('store-category-PL Purchase')).hitTestable(),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -472,12 +483,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              seedFarmsProvider.overrideWith(
-                (ref) async => const [
-                  FarmChoice('farm', 'Bluewater Farm'),
-                  FarmChoice('second-farm', 'Second Farm'),
-                ],
-              ),
+              seedRepositoryProvider.overrideWithValue(_TwoFarms()),
               for (final farm in ['farm', 'second-farm']) ...[
                 storePlPurchaseHistoryProvider(
                   farm,
@@ -532,10 +538,7 @@ void main() {
         expect(historyRequests, ['farm']);
         await tester.pageBack();
         await tester.pumpAndSettle();
-        await tester.tap(find.byType(AquaDropdownFormField<String>));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Second Farm').last);
-        await tester.pumpAndSettle();
+        await selectStoreFarm(tester);
         expect(card.hitTestable(), findsOneWidget);
         await tester.tap(card);
         await tester.pumpAndSettle();
@@ -723,7 +726,7 @@ void main() {
                 category == 'Feed' ? 'Probiotics Product' : 'Avanthi · No. 3',
                 skipOffstage: false,
               ),
-              findsWidgets,
+              findsNothing,
             );
             expect(tester.takeException(), isNull);
             await tester.pageBack();

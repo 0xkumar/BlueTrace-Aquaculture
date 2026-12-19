@@ -1,4 +1,6 @@
 import 'package:aqualedger_mobile/app/app.dart';
+import 'dart:convert';
+import 'package:aqualedger_mobile/core/data/seed_repository.dart';
 import 'package:aqualedger_mobile/app/router.dart';
 import 'package:aqualedger_mobile/core/config/app_config.dart';
 import 'package:aqualedger_mobile/features/auth/auth_screens.dart';
@@ -17,6 +19,23 @@ Future<void> open(
   String path, {
   bool stocked = false,
 }) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setStringList(SeedRepository.pondsKey, [
+    jsonEncode({
+      'id': 'test-id',
+      'name': 'Test pond',
+      'farm_id': 'demo-farm',
+      'species': 'VANNAMEI',
+      'purchased_pl': stocked ? 100000 : 0,
+      'bonus_pl': 0,
+      'stocking_date': stocked
+          ? DateTime.now()
+                .subtract(const Duration(days: 25))
+                .toIso8601String()
+                .substring(0, 10)
+          : null,
+    }),
+  ]);
   appRouter.go(path);
   await tester.pumpWidget(
     ProviderScope(
@@ -131,7 +150,10 @@ void main() {
       }
       await open(tester, path);
       expect(find.byType(BackButton), findsOneWidget);
-      if (find.byKey(const ValueKey('pond-picker-sheet')).evaluate().isNotEmpty) {
+      if (find
+          .byKey(const ValueKey('pond-picker-sheet'))
+          .evaluate()
+          .isNotEmpty) {
         // Native Back dismisses the new picker before leaving the entry page.
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
@@ -146,17 +168,17 @@ void main() {
     });
   }
 
-  testWidgets('overview economics action opens the summary and returns', (
+  testWidgets('overview insights action opens the summary and returns', (
     tester,
   ) async {
     await open(tester, '/farmer/pond/test-id', stocked: true);
-    final action = find.byKey(const ValueKey('pond-action-Pond Economics'));
+    final action = find.byKey(const ValueKey('pond-action-Pond Insights'));
     await tester.ensureVisible(action);
     await tester.pumpAndSettle();
     await tester.tap(action);
     await tester.pumpAndSettle();
-    expect(currentPath, '/farmer/pond/test-id/economics');
-    expect(find.text('Pond Economics'), findsOneWidget);
+    expect(currentPath, '/farmer/pond/test-id/insights');
+    expect(find.text('Pond Insights'), findsOneWidget);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(currentPath, '/farmer/pond/test-id');
@@ -206,12 +228,12 @@ void main() {
   testWidgets('a pushed page returns to its caller rather than fallback', (
     tester,
   ) async {
-    await open(tester, '/farmer/events-safety');
+    await open(tester, '/farmer/today-prices');
     appRouter.push('/farmer/seed-purchase/new');
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(currentPath, '/farmer/events-safety');
+    expect(currentPath, '/farmer/today-prices');
   });
 
   testWidgets('Supabase auth callback never becomes a missing app route', (

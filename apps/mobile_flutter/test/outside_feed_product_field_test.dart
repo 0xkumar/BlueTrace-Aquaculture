@@ -41,7 +41,10 @@ void main() {
   testWidgets('admin products and local choices precede Add Manually', (
     tester,
   ) async {
-    await LocalFeedProductsRepository(accountId: 'demo').add('My local feed');
+    await LocalFeedProductsRepository(
+      accountId: 'demo',
+      farmId: 'farm',
+    ).add('My local feed');
     await open(tester);
     final field = tester.widget<AquaDropdownButton<String>>(
       find.byType(AquaDropdownButton<String>),
@@ -64,9 +67,13 @@ void main() {
     (tester) async {
       await open(tester);
       await enterRecordNameInField(tester, ' My   local feed ');
-      expect(await LocalFeedProductsRepository(accountId: 'demo').products(), [
-        'My local feed',
-      ]);
+      expect(
+        await LocalFeedProductsRepository(
+          accountId: 'demo',
+          farmId: 'farm',
+        ).products(),
+        ['My local feed'],
+      );
       await chooseRecordProduct(tester, 'Add Manually');
       expect(find.byType(AlertDialog), findsNothing);
       await tester.tap(find.byTooltip('Choose from list'));
@@ -104,7 +111,10 @@ void main() {
       'admin-feed',
     );
     expect(
-      await LocalFeedProductsRepository(accountId: 'demo').products(),
+      await LocalFeedProductsRepository(
+        accountId: 'demo',
+        farmId: 'farm',
+      ).products(),
       isEmpty,
     );
   });
@@ -142,12 +152,15 @@ void main() {
       );
       expect(
         await container
-            .read(localTreatmentProductsRepositoryProvider)
+            .read(farmTreatmentProductsRepositoryProvider('farm'))
             .products(),
         ['My Treatment'],
       );
       expect(
-        await LocalFeedProductsRepository(accountId: 'demo').products(),
+        await LocalFeedProductsRepository(
+          accountId: 'demo',
+          farmId: 'farm',
+        ).products(),
         isEmpty,
       );
       await tester.tap(find.byTooltip('Choose from list'));
@@ -240,6 +253,7 @@ class _FieldHarnessState extends State<_FieldHarness> {
   String? catalogId;
   @override
   Widget build(BuildContext context) => OutsideFeedProductField(
+    farmId: 'farm',
     name: name,
     catalogId: catalogId,
     enabled: true,

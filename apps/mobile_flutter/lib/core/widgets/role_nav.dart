@@ -62,10 +62,10 @@ class RoleNav extends StatelessWidget {
       _ => const [
         ('Home', Icons.home_outlined, Icons.home_rounded, '/farmer/home'),
         (
-          'Store',
-          Icons.inventory_2_outlined,
-          Icons.inventory_2_rounded,
-          '/farmer/inventory',
+          'Activity',
+          Icons.history_outlined,
+          Icons.history_rounded,
+          '/farmer/farm-activity',
         ),
         (
           'Quick Input',
@@ -88,6 +88,9 @@ class RoleNav extends StatelessWidget {
       ],
     };
     return NavigationBar(
+      height:
+          76 +
+          (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(0.0, 2.0) * 32,
       selectedIndex: index,
       onDestinationSelected: (i) {
         if (role != 'buyer' && role != 'hatchery' && i == 2) {

@@ -441,14 +441,15 @@ class PondEditRepository {
     return _serialized(() async {
       final current = await context(draft.pondId);
       final ponds = await _read(QuickInputRepository.pondsKey);
-      if (ponds.any(
-        (p) =>
-            p['id'] != draft.pondId &&
-            p['farm_id'] == current.farmId &&
-            p['status'] != 'CLOSED' &&
-            (p['name'] as String).trim().toLowerCase() ==
-                draft.name.trim().toLowerCase(),
-      )) {
+      if (draft.name.trim().toLowerCase() !=
+              (current.pond['name'] as String).trim().toLowerCase() &&
+          ponds.any(
+            (p) =>
+                p['id'] != draft.pondId &&
+                p['farm_id'] == current.farmId &&
+                (p['name'] as String).trim().toLowerCase() ==
+                    draft.name.trim().toLowerCase(),
+          )) {
         throw const FormatException(
           'A pond with this name already exists in this farm. Choose a different pond name.',
         );

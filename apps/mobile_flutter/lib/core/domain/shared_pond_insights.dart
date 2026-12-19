@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/models.dart';
 import 'pond_insights_protocol.dart';
+import 'crop_feed_accounting.dart';
 import 'sampling_growth.dart';
 
 /// Reconstruct an absent shared snapshot from the authorized crop's records.
@@ -88,7 +89,7 @@ Map<String, dynamic>? sharedPondInsightsFromRecords({
     basis = [
       _day(current!.date),
       start.add(const Duration(days: 1)),
-      if (lastShift != null) lastShift.add(const Duration(days: 1)),
+      if (lastShift != null) lastShift.add(const Duration(days: 2)),
     ].reduce((a, b) => a.isAfter(b) ? a : b);
   }
   final vannamei = pond['species'] == 'VANNAMEI';
@@ -127,7 +128,7 @@ Map<String, dynamic>? sharedPondInsightsFromRecords({
     double? feedOn(DateTime date, {required bool includeFasting}) {
       if (date.isBefore(start) ||
           date.isAfter(today) ||
-          (lastShift != null && date.isBefore(lastShift))) {
+          (lastShift != null && !date.isAfter(lastShift))) {
         return null;
       }
       final entries = history.feedEntries
@@ -194,21 +195,18 @@ Map<String, dynamic>? sharedPondInsightsFromRecords({
             (registered != null &&
                 registered.difference(start).inDays >= 0 &&
                 registered.difference(start).inDays <= 1);
-  final feedTotal =
-      (opening != null && (through == null || !basis.isBefore(through))
-          ? opening
-          : 0.0) +
-      history.feedEntries
-          .where(
-            (entry) =>
-                !_day(entry.date).isBefore(start) &&
-                !_day(entry.date).isAfter(basis) &&
-                (opening == null ||
-                    through == null ||
-                    basis.isBefore(through) ||
-                    _day(entry.date).isAfter(through)),
-          )
-          .fold<double>(0, (sum, entry) => sum + entry.quantityKg);
+  final feedTotal = cropFeedTotal(
+    through: basis,
+    openingKg: opening,
+    openingThrough: through,
+    daily: history.feedEntries
+        .where((entry) => !_day(entry.date).isBefore(start))
+        .map((entry) => (date: entry.date, kg: entry.quantityKg)),
+    movements: history.feedTransfers.map(
+      (entry) =>
+          (date: entry.date, kg: entry.feedKg * (entry.incoming ? 1 : -1)),
+    ),
+  );
   return {
     'estimate_source': 'shared_records',
     'estimate_method': method,

@@ -26,9 +26,15 @@ import 'store_repeat_purchase_form_test.dart'
 class _Seed extends SeedRepository {
   _Seed() : super(demo: true);
   @override
-  Future<List<FarmChoice>> farms() async => [
-    const FarmChoice('farm', 'Farm A'),
-  ];
+  Future<List<FarmChoice>> farms() async {
+    final prefs = await SharedPreferences.getInstance();
+    return [
+      FarmChoice(
+        prefs.getString(FarmResetRepository.activeDemoFarmKey) ?? 'farm',
+        'Farm A',
+      ),
+    ];
+  }
 }
 
 void main() {

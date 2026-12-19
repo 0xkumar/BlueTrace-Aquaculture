@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/count_protocol.dart';
+import '../domain/crop_feed_accounting.dart';
 import 'quick_input_repository.dart';
 import 'seed_repository.dart';
 
@@ -87,7 +88,8 @@ class SamplingRepository {
             r != old &&
             r['deleted'] != true &&
             (r['id'] == id ||
-                r['pond_id'] == pond.id && r['sample_date'] == seedDate(date)),
+                recordBelongsToCrop(r, pond.data, 'sample_date') &&
+                    r['sample_date'] == seedDate(date)),
       )) {
         throw const FormatException(
           'A sample already exists for this date. Reload before editing it.',
@@ -101,15 +103,14 @@ class SamplingRepository {
         'count_value': count,
         'notes': notes.trim(),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-        if (pond.data['current_crop_id'] != null)
-          'crop_id': pond.data['current_crop_id'],
+        'crop_id': demoCropId(pond.data),
       };
       if (old != null) rows.remove(old);
       rows.add(result);
       if (!await prefs.setStringList(demoKey, rows.map(jsonEncode).toList())) {
         throw const FormatException('Could not save this sample. Try again.');
       }
-      await prefs.remove('aqualedger.demo.pond-insights.v3.${pond.id}');
+      await prefs.remove('aqualedger.demo.pond-insights.v4.${pond.id}');
       return result;
     });
   }
@@ -152,7 +153,7 @@ class SamplingRepository {
       if (!await prefs.setStringList(demoKey, rows.map(jsonEncode).toList())) {
         throw const FormatException('Could not delete this sample. Try again.');
       }
-      await prefs.remove('aqualedger.demo.pond-insights.v3.${pond.id}');
+      await prefs.remove('aqualedger.demo.pond-insights.v4.${pond.id}');
     });
   }
 
@@ -168,7 +169,7 @@ class SamplingRepository {
   ) => rows
       .where(
         (r) =>
-            r['pond_id'] == pond.id &&
+            recordBelongsToCrop(r, pond.data, 'sample_date') &&
             r['deleted'] != true &&
             (original['id'] == null
                 ? r['sample_date'] == original['sample_date']

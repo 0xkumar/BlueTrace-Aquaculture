@@ -22,7 +22,7 @@ run_sql() {
 run_sql supabase/tests/local_postgres_bootstrap.sql
 migration=supabase/migrations/202612120001_nursery_ongoing_store_usage.sql
 for previous in supabase/migrations/*.sql; do
- if [ "$previous" = "$migration" ]; then continue; fi
+ if [ "$previous" = "$migration" ]; then break; fi
  run_sql "$previous"
 done
 echo 'PASS Existing migrations apply in an isolated database.'
@@ -40,3 +40,9 @@ for test in nursery_post_transfer_usage_smoke store_lifecycle_smoke store_lifecy
  run_sql "supabase/tests/$test.sql"
  echo "PASS $test"
 done
+for later in supabase/migrations/*.sql; do
+ if [[ "$later" > "$migration" ]]; then run_sql "$later"; fi
+done
+run_sql supabase/tests/nursery_post_transfer_usage_smoke.sql
+run_sql supabase/tests/nursery_transfer_integrity_smoke.sql
+echo 'PASS Current schema retains ongoing usage and nursery integrity.'

@@ -77,13 +77,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Closed Ponds (1)'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-2')));
+    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-0')));
     await tester.pumpAndSettle();
-    expect(find.text('All Ponds\u00a02'), findsOneWidget);
+    expect(find.text('All\u00a02'), findsOneWidget);
     expect(find.text('Open Pond'), findsNWidgets(2));
     expect(find.text('+ Add feed'), findsNothing);
     expect(find.text('Pond A'), findsNWidgets(2));
-    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-1')));
+    await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pond-filter-ready')).last);
+    await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('pond-card-active-a')), findsNothing);
     expect(find.byKey(const ValueKey('pond-card-closed-a')), findsOneWidget);
@@ -98,40 +101,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('a closed crop does not reserve its name for a new pond', () async {
-    SharedPreferences.setMockInitialValues({
-      SeedRepository.pondsKey: [
-        jsonEncode({
-          'id': 'old-cycle',
-          'farm_id': 'farm-a',
-          'name': 'Pond A',
-          'status': 'CLOSED',
-          'stocking_date': '2026-01-03',
-          'closed_at': '2026-04-02T12:00:00Z',
-        }),
-      ],
-    });
-    final repository = DemoAppRepository();
-    final boundary = PondBoundary(const [
-      LatLng(16, 81),
-      LatLng(16, 81.001),
-      LatLng(16.001, 81.001),
-      LatLng(16.001, 81),
-    ]);
-    Future<void> addPond(String farmId) => repository.createPond(
-      name: 'Pond A',
-      species: Species.vannamei,
-      stockingDate: DateTime(2026, 5, 1),
-      purchasedPl: 100000,
-      bonusPl: 0,
-      boundary: boundary,
-      farmId: farmId,
-    );
+  test(
+    'a permanent pond name stays reserved after closing its cycle',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        SeedRepository.pondsKey: [
+          jsonEncode({
+            'id': 'old-cycle',
+            'farm_id': 'farm-a',
+            'name': 'Pond A',
+            'status': 'CLOSED',
+            'stocking_date': '2026-01-03',
+            'closed_at': '2026-04-02T12:00:00Z',
+          }),
+        ],
+      });
+      final repository = DemoAppRepository();
+      final boundary = PondBoundary(const [
+        LatLng(16, 81),
+        LatLng(16, 81.001),
+        LatLng(16.001, 81.001),
+        LatLng(16.001, 81),
+      ]);
+      Future<void> addPond(String farmId) => repository.createPond(
+        name: 'Pond A',
+        species: Species.vannamei,
+        stockingDate: DateTime(2026, 5, 1),
+        purchasedPl: 100000,
+        bonusPl: 0,
+        boundary: boundary,
+        farmId: farmId,
+      );
 
-    await addPond('farm-a');
-    await expectLater(addPond('farm-a'), throwsFormatException);
-    await addPond('farm-b');
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList(SeedRepository.pondsKey), hasLength(3));
-  });
+      await expectLater(addPond('farm-a'), throwsFormatException);
+      await addPond('farm-b');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(SeedRepository.pondsKey), hasLength(2));
+    },
+  );
 }

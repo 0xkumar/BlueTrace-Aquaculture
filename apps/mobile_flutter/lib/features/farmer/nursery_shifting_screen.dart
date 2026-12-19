@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../app/theme.dart';
 import '../../core/data/nursery_shifting_repository.dart';
+import '../../core/data/demo_nursery_commit.dart';
 import '../../core/data/pond_overview_repository.dart';
 import '../../core/data/quick_input_repository.dart';
 import '../../core/data/inventory_repository.dart';
@@ -63,6 +64,11 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
       () => _requestId,
       (value) => _requestId = value,
     ),
+    SessionDraftValue<bool>(
+      '_saveUncertain',
+      () => _saveUncertain,
+      (value) => _saveUncertain = value,
+    ),
   ];
 
   final _shrimpSize = TextEditingController();
@@ -73,6 +79,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
   String _requestId = const Uuid().v4();
   String? _error;
   bool _saving = false;
+  bool _saveUncertain = false;
 
   @override
   void dispose() {
@@ -82,6 +89,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
   }
 
   void _edited() {
+    _saveUncertain = false;
     _requestId = const Uuid().v4();
     setState(() => _error = null);
   }
@@ -209,13 +217,15 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
       final destination = sameFarmPonds
           .where((pond) => pond.id == request.destinationPondId)
           .firstOrNull;
-      if (destination == null ||
-          !_canReceiveShift(destination, source, sameFarmPonds)) {
+      if (!_saveUncertain &&
+          (destination == null ||
+              !_canReceiveShift(destination, source, sameFarmPonds))) {
         throw const FormatException(
           'Choose a pond with no running cycle. Refresh the pond list if its cycle has just closed.',
         );
       }
-      if (request.shiftDate.isBefore(source.firstRecordDate!)) {
+      if (!_saveUncertain &&
+          request.shiftDate.isBefore(source.firstRecordDate!)) {
         throw FormatException(
           'Choose a shifting date on or after ${DateFormat('d MMM yyyy').format(source.firstRecordDate!)}.',
         );
@@ -230,35 +240,41 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
     });
     try {
       final repo = ref.read(nurseryShiftingRepositoryProvider);
-      final preview = await repo.preview(request);
-      if (!mounted) return;
-      final destination = sameFarmPonds
-          .where((pond) => pond.id == request.destinationPondId)
-          .firstOrNull;
-      if (preview.destinationNeedsClose) {
-        if (destination == null) {
-          throw const FormatException(
-            'This pond needs to be closed before transfer. Refresh the pond list.',
-          );
+      // An already confirmed save may have committed before its response was
+      // lost. Replay its unchanged request before any fresh stock validation.
+      if (!_saveUncertain) {
+        final preview = await repo.preview(request);
+        if (!mounted) return;
+        final destination = sameFarmPonds
+            .where((pond) => pond.id == request.destinationPondId)
+            .firstOrNull;
+        if (preview.destinationNeedsClose) {
+          if (destination == null) {
+            throw const FormatException(
+              'This pond needs to be closed before transfer. Refresh the pond list.',
+            );
+          }
+          await _showCloseFirstDialog(destination);
+          return;
         }
-        await _showCloseFirstDialog(destination);
-        return;
+        final confirmed = await _confirmPreview(
+          source: source,
+          destinationName: destination?.name ?? 'Selected pond',
+          shrimpSize: double.parse(_shrimpSize.text.trim()),
+          shiftedWeightKg: double.parse(_totalWeight.text.trim()),
+          sizeUnit: _sizeUnit,
+          shiftedPl: request.shiftedPl,
+          shiftDate: request.shiftDate,
+          preview: preview,
+        );
+        if (confirmed != true || !mounted) return;
       }
-      final confirmed = await _confirmPreview(
-        source: source,
-        destinationName: destination?.name ?? 'Selected pond',
-        shrimpSize: double.parse(_shrimpSize.text.trim()),
-        shiftedWeightKg: double.parse(_totalWeight.text.trim()),
-        sizeUnit: _sizeUnit,
-        shiftedPl: request.shiftedPl,
-        shiftDate: request.shiftDate,
-        preview: preview,
-      );
-      if (confirmed != true || !mounted) return;
       final consumption = ref.read(storeConsumptionRevisionProvider.notifier);
+      _saveUncertain = true;
       final destinationId = await submitSessionDraft(
         () => repo.saveShift(request),
       );
+      _saveUncertain = false;
       consumption.changed();
       if (!mounted) return;
       refreshQuickRecords(ref, widget.pondId);
@@ -270,6 +286,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
       ref.invalidate(nurseryTransfersProvider(widget.pondId));
       ref.invalidate(nurseryTransferHistoryProvider(widget.pondId));
       ref.invalidate(nurseryTransferHistoryProvider(destinationId));
+      refreshQuickRecords(ref, destinationId);
       _shrimpSize.clear();
       _totalWeight.clear();
       setState(() {
@@ -291,6 +308,15 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
     } catch (error) {
       if (!mounted) return;
       setState(() {
+        // Only an explicit database error proves the RPC rolled back. A
+        // gateway error can arrive after commit and still needs a safe replay.
+        if ((error is PostgrestException &&
+                RegExp(r'^[0-9A-Z]{5}$').hasMatch(error.code ?? '')) ||
+            (ref.read(nurseryShiftingRepositoryProvider).demo &&
+                error is FormatException &&
+                error is! PendingDemoNurseryCommit)) {
+          _saveUncertain = false;
+        }
         _error = switch (error) {
           FormatException e => e.message,
           PostgrestException e when e.code == '42501' =>
@@ -299,7 +325,9 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
           PostgrestException e when e.code == '23505' =>
             'A pond with this name already exists. Choose another name.',
           _ =>
-            'Could not complete the transfer. Check your connection and try again.',
+            _saveUncertain
+                ? 'Could not confirm the transfer. Retry to check its result.'
+                : 'Could not complete the transfer. Check your connection and try again.',
         };
       });
     } finally {
@@ -502,9 +530,10 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
         .where((pond) => pond.id == _existingPondId)
         .firstOrNull;
     final canReview =
+        _saveUncertain ||
         source != null &&
-        selectedDestination != null &&
-        _canReceiveShift(selectedDestination, source, destinations);
+            selectedDestination != null &&
+            _canReceiveShift(selectedDestination, source, destinations);
     return RecordFormFocus(
       child: Scaffold(
         backgroundColor: AquaColors.background,
@@ -551,7 +580,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
             _ when source == null => const Center(
               child: Text('Pond not found.'),
             ),
-            _ when !source.active => const Center(
+            _ when !source.active && !_saveUncertain => const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
@@ -563,7 +592,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
             _ => _content(source, destinations),
           },
         ),
-        bottomNavigationBar: source != null && source.active
+        bottomNavigationBar: source != null && (source.active || _saveUncertain)
             ? _footer(
                 Column(
                   mainAxisSize: MainAxisSize.min,
@@ -586,7 +615,13 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
                           : () => _review(source, destinations),
                       style: _primary,
                       icon: const Icon(Icons.arrow_forward, size: 19),
-                      label: Text(_saving ? 'Checking…' : 'Review transfer'),
+                      label: Text(
+                        _saving
+                            ? 'Checking…'
+                            : _saveUncertain
+                            ? 'Retry transfer'
+                            : 'Review transfer',
+                      ),
                     ),
                   ],
                 ),
@@ -706,7 +741,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
                 ),
               ),
           ],
-          onChanged: _saving
+          onChanged: _saving || _saveUncertain
               ? null
               : (value) {
                   FocusManager.instance.primaryFocus?.unfocus();
@@ -733,7 +768,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
         const SizedBox(height: 7),
         OutlinedButton.icon(
           key: const ValueKey('shift-date'),
-          onPressed: _saving ? null : () => _pickDate(source),
+          onPressed: _saving || _saveUncertain ? null : () => _pickDate(source),
           icon: const Icon(Icons.calendar_today_outlined, size: 18),
           label: Text(DateFormat('d MMMM yyyy').format(_date)),
           style: CompactRecordControls.date,
@@ -748,7 +783,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
               child: TextField(
                 key: const ValueKey('shift-shrimp-size'),
                 controller: _shrimpSize,
-                enabled: !_saving,
+                enabled: !_saving && !_saveUncertain,
                 style: PondPageDesign.value,
                 onChanged: (_) => _edited(),
                 textInputAction: TextInputAction.next,
@@ -777,7 +812,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
                     child: Text('count'),
                   ),
                 ],
-                onChanged: _saving
+                onChanged: _saving || _saveUncertain
                     ? null
                     : (value) {
                         if (value == null) return;
@@ -943,7 +978,7 @@ class _NurseryShiftingScreenState extends ConsumerState<NurseryShiftingScreen>
       TextField(
         key: key,
         controller: controller,
-        enabled: !_saving,
+        enabled: !_saving && !_saveUncertain,
         style: PondPageDesign.value,
         onChanged: (_) => _edited(),
         textInputAction: action,

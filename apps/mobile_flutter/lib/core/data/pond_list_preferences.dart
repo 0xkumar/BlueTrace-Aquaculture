@@ -47,7 +47,9 @@ class PondListPreferences {
         prefs.getString('aqualedger.demo.account-phone.v1') ??
         'demo';
     final page = _history ? 'pond-history' : 'your-ponds';
-    return 'aqualedger.$page.$kind.v1:$_resolvedAccount';
+    // Start the revised Pond History filter on All once, then remember choices.
+    final version = _history && kind == 'filter' ? 2 : 1;
+    return 'aqualedger.$page.$kind.v$version:$_resolvedAccount';
   }
 
   Future<String?> loadFilter() async {
@@ -94,6 +96,10 @@ class PondListPreferences {
   Future<void> saveBlock(String? value) => _save(value ?? '', 'selected-block');
 
   static const primaryLayouts = {
+    'all,running,starred',
+    'all,running,preparation',
+    'all,running,ready',
+    'all,running,blocks',
     'running,ready,all',
     'running,preparation,all',
     'running,preparation,ready',

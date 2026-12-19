@@ -18,7 +18,7 @@ export async function createMasterRecord(section:string,_prev:FormState,formData
   try{
     if(section==='feed-catalog'){
       const v=z.object({brand:z.string().trim().min(1),product_name:z.string().trim().min(1),stage:z.string().trim().optional(),species_scope:z.literal('VANNAMEI')}).parse(Object.fromEntries(formData));
-      const {error}=await db.from('feed_products').insert({brand:v.brand,product_name:v.product_name,stage:v.stage||null,species_scope:v.species_scope||null,active:true}); if(error)throw error;
+      const {error}=await db.from('feed_products').insert({brand:v.brand,product_name:v.product_name,stage:v.stage||null,species_scope:v.species_scope||null,active:true,platform_managed:true}); if(error)throw error;
     }else if(section==='feed-prices'){
       const v=z.object({feed_product_id:z.string().uuid(),price_per_kg:num('Price',0),effective_from:z.string().min(1)}).parse(Object.fromEntries(formData));
       const {error}=await db.from('feed_prices').insert({...v,created_by_admin:user.id}); if(error)throw error;

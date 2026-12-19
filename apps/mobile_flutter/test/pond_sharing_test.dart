@@ -332,7 +332,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('pond-primary-tab-2')));
+      await tester.tap(find.byKey(const ValueKey('pond-primary-tab-0')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('pond-search')),

@@ -24,11 +24,11 @@ const _totals = FarmOverviewTotals(
 );
 const _tools = [
   ('Ponds', '/farmer/ponds'),
-  ('Reports', '/farmer/reports'),
+  ('Store', '/farmer/inventory'),
   ('Pond History', '/farmer/pond-history'),
-  ('Today prices', '/farmer/today-prices'),
+  ('Reports', '/farmer/reports'),
   ('Hatcheries', '/farmer/hatcheries'),
-  ('Farm Guide', '/farmer/events-safety'),
+  ('Prices', '/farmer/today-prices'),
   ('News', '/farmer/news'),
   ('Calculator', '/farmer/calculator'),
 ];
@@ -150,6 +150,31 @@ Future<void> _capture(WidgetTester t, GlobalKey key, String name) async {
   });
 }
 
+Future<void> _revealHarvestBanner(WidgetTester t) async {
+  final banner = find.byKey(const ValueKey('home-harvest-banner'));
+  final navigation = t.getRect(find.byType(NavigationBar));
+  final header = t.getRect(find.byKey(const ValueKey('home-fixed-header')));
+  final needed = t.getRect(banner).bottom - navigation.top + 4;
+  if (needed > 0) {
+    final scroll = t.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('compact-home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    scroll.position.jumpTo(
+      (scroll.position.pixels + needed)
+          .clamp(0.0, scroll.position.maxScrollExtent)
+          .toDouble(),
+    );
+    await t.pumpAndSettle();
+  }
+  expect(t.getRect(find.byType(NavigationBar)), navigation);
+  expect(t.getRect(find.byKey(const ValueKey('home-fixed-header'))), header);
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -167,7 +192,11 @@ void main() {
       final list = find.byKey(const ValueKey('compact-home-scroll'));
       final scroll = find.descendant(
         of: list,
-        matching: find.byType(Scrollable),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
       );
       final headerBefore = t.getRect(header);
       final navigationBefore = t.getRect(find.byType(NavigationBar));
@@ -216,10 +245,9 @@ void main() {
     const Size(320, 740),
   ]) {
     testWidgets(
-      'approved white cards, two tool rows and full banner fit $size with system insets',
+      'approved white cards, two tool rows and taller banner remain accessible at $size',
       (t) async {
         final key = await _mount(t, size: size);
-        await _capture(t, key, 'home-${size.width.toInt()}');
         final overview = find.byKey(const ValueKey('farm-overview-card'));
         expect(t.getSize(overview).height, lessThan(235));
         for (final label in [
@@ -254,6 +282,7 @@ void main() {
           find.byKey(const ValueKey('farmer-home-shortcut-indicator')),
           findsNothing,
         );
+        await _revealHarvestBanner(t);
         final banner = t.getRect(
           find.byKey(const ValueKey('home-harvest-banner')),
         );
@@ -262,8 +291,9 @@ void main() {
           banner.bottom,
           lessThanOrEqualTo(nav.top - 4),
           reason:
-              'Full Harvest Support banner must be above navigation: $banner / $nav',
+              'The taller banner must scroll above navigation: $banner / $nav',
         );
+        if (size.width == 390) expect(banner.height, 112);
         for (final text in [
           'Best harvest price',
           'Get help finding a buyer.',
@@ -274,11 +304,12 @@ void main() {
           expect(rect.bottom, lessThanOrEqualTo(banner.bottom));
         }
         expect(t.takeException(), isNull);
+        await _capture(t, key, 'home-${size.width.toInt()}');
       },
     );
   }
 
-  testWidgets('running values and calculation eligibility remain accurate', (
+  testWidgets('running farm value stays accurate without opening a popup', (
     t,
   ) async {
     await _mount(
@@ -299,9 +330,11 @@ void main() {
     expect(find.text('₹87,500'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('home-metric-Est. farm value')));
     await t.pumpAndSettle();
-    expect(find.text('5 of 10 ponds valued'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Estimated farm value'), findsNothing);
+    expect(find.byIcon(Icons.info_outline_rounded), findsNothing);
     expect(
-      find.text(
+      find.byTooltip(
         '5 of 10 running ponds valued. Only ponds at or below 200 count are included.',
       ),
       findsOneWidget,
@@ -310,13 +343,87 @@ void main() {
   });
 
   for (final size in [
+    (width: 390.0, scale: 1.0),
+    (width: 320.0, scale: 1.0),
+    (width: 320.0, scale: 1.5),
+  ]) {
+    testWidgets('partial farm value and coverage stay visible at $size', (
+      t,
+    ) async {
+      final totals = FarmOverviewTotals.fromInputs(
+        [
+          const RunningFarmPondData(
+            pondId: 'doc-47',
+            cropId: 'crop-47',
+            species: Species.vannamei,
+            count: 100,
+            biomassKg: 100,
+            population: 8000,
+            availablePl: 10000,
+            survivalPercent: 80,
+            feedKg: 60,
+            feedComplete: true,
+            canViewValue: true,
+          ),
+          const RunningFarmPondData(
+            pondId: 'doc-0',
+            cropId: 'crop-0',
+            species: Species.vannamei,
+            count: null,
+            biomassKg: 2,
+            population: 9500,
+            availablePl: 10000,
+            survivalPercent: 95,
+            feedKg: 0,
+            feedComplete: true,
+            canViewValue: true,
+          ),
+        ],
+        prices: [
+          const ReferencePrice(
+            species: Species.vannamei,
+            count: 100,
+            pricePerKg: 280,
+            market: 'India',
+          ),
+        ],
+      );
+      final key = await _mount(
+        t,
+        size: Size(size.width, 844),
+        scale: size.scale,
+        totals: totals,
+      );
+      expect(find.text('₹28,000'), findsOneWidget);
+      expect(find.text('1 of 2 running ponds valued'), findsOneWidget);
+      final coverage = find.byKey(const ValueKey('farm-value-coverage'));
+      final overview = t.getRect(
+        find.byKey(const ValueKey('farm-overview-card')),
+      );
+      final line = t.getRect(coverage);
+      expect(line.left, greaterThanOrEqualTo(overview.left));
+      expect(line.right, lessThanOrEqualTo(overview.right));
+      expect(line.bottom, lessThanOrEqualTo(overview.bottom));
+      await _capture(
+        t,
+        key,
+        'partial-${size.width.toInt()}-scale-${size.scale}',
+      );
+      await t.tap(find.byKey(const ValueKey('home-metric-Est. farm value')));
+      await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final size in [
     const Size(390, 844),
     const Size(360, 800),
     const Size(320, 740),
   ]) {
     for (final failed in [false, true]) {
       testWidgets(
-        'full banner fits $size with ${failed ? 'failed' : 'retained'} totals',
+        'taller banner remains accessible at $size with ${failed ? 'failed' : 'retained'} totals',
         (t) async {
           final key = await _mount(
             t,
@@ -331,6 +438,7 @@ void main() {
             ),
             load: failed ? () async => throw StateError('unavailable') : null,
           );
+          await _revealHarvestBanner(t);
           final banner = t.getRect(
             find.byKey(const ValueKey('home-harvest-banner')),
           );
@@ -378,31 +486,34 @@ void main() {
     await _capture(t, key, 'home-retained-unavailable');
     await t.tap(find.byKey(const ValueKey('home-metric-Est. farm value')));
     await t.pumpAndSettle();
-    expect(find.text('Value unavailable'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Value unavailable'), findsNothing);
+    expect(find.text('—'), findsNWidgets(4));
     expect(t.takeException(), isNull);
   });
 
-  testWidgets(
-    'no eligible ponds retains the genuine zero value and explanation',
-    (t) async {
-      await _mount(
-        t,
-        totals: const FarmOverviewTotals(
-          pondCount: 5,
-          biomassKg: 100,
-          feedKg: 250,
-          survivalPercent: 80,
-          runningValueRupees: 0,
-          above200PondCount: 5,
-        ),
-      );
-      expect(find.text('₹0'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('home-metric-Est. farm value')));
-      await t.pumpAndSettle();
-      expect(find.text('No eligible ponds'), findsOneWidget);
-      expect(t.takeException(), isNull);
-    },
-  );
+  testWidgets('no eligible ponds retains the genuine zero without a popup', (
+    t,
+  ) async {
+    await _mount(
+      t,
+      totals: const FarmOverviewTotals(
+        pondCount: 5,
+        biomassKg: 100,
+        feedKg: 250,
+        survivalPercent: 80,
+        runningValueRupees: 0,
+        above200PondCount: 5,
+      ),
+    );
+    expect(find.text('₹0'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('home-metric-Est. farm value')));
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('No eligible ponds'), findsNothing);
+    expect(find.text('₹0'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('loading keeps four placeholder cards', (t) async {
     final pending = Completer<FarmOverviewTotals>();

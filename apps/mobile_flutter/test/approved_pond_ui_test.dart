@@ -131,7 +131,7 @@ Future<void> _selectPondFilter(WidgetTester tester, String value) async {
   const labels = {
     'running': 'Running',
     'preparation': 'Pond Preparation',
-    'all': 'All Ponds',
+    'all': 'All',
     'ready': 'Ready',
   };
   final visible = find.textContaining(RegExp('^${labels[value]}\u00a0'));
@@ -204,7 +204,7 @@ void main() {
   ) async {
     await _pumpPonds(t);
     expect(find.byKey(const ValueKey('pond-list-filter')), findsOneWidget);
-    expect(find.text('All Ponds\u00a07'), findsOneWidget);
+    expect(find.text('All\u00a07'), findsOneWidget);
     expect(find.text('Closed'), findsNothing);
     expect(find.textContaining('Closed Ponds'), findsNothing);
     await _selectPondFilter(t, 'running');
@@ -224,14 +224,16 @@ void main() {
     expect(find.text('Cycles closed'), findsOneWidget);
   });
 
-  testWidgets('search works with status filters across farms', (t) async {
+  testWidgets('search keeps the current farm visible while filtering ponds', (
+    t,
+  ) async {
     await _pumpPonds(t);
     await t.enterText(find.byKey(const ValueKey('pond-search')), 'Pond 1');
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('pond-list-filter')), findsOneWidget);
-    expect(find.text('All Ponds\u00a01'), findsOneWidget);
+    expect(find.text('All\u00a01'), findsOneWidget);
     expect(find.text('Coastal Farm'), findsNothing);
-    expect(find.text('Blue Farm'), findsNothing);
+    expect(find.text('Blue Farm'), findsOneWidget);
     expect(find.byKey(const ValueKey('pond-card-closed')), findsOneWidget);
     await _selectPondFilter(t, 'running');
     expect(find.text('No matching ponds'), findsOneWidget);
@@ -314,62 +316,71 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Home places Pond History in its second tool row and opens it', (
-    t,
-  ) async {
-    t.view.physicalSize = const Size(390, 1100);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final router = GoRouter(
-      initialLocation: '/farmer/home',
-      routes: [
-        GoRoute(
-          path: '/farmer/home',
-          builder: (_, _) => const FarmerHomeScreen(),
-        ),
-        GoRoute(
-          path: '/farmer/pond-history',
-          builder: (_, _) => const Scaffold(body: Text('All pond histories')),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await t.pumpWidget(
-      ProviderScope(
-        overrides: [
-          farmerIdentityProvider.overrideWith(
-            (ref) async =>
-                const FarmerIdentity(name: 'Kumar', farmName: 'Blue Farm'),
+  testWidgets(
+    'Home keeps Pond History between Store and Reports and opens it',
+    (t) async {
+      t.view.physicalSize = const Size(390, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final router = GoRouter(
+        initialLocation: '/farmer/home',
+        routes: [
+          GoRoute(
+            path: '/farmer/home',
+            builder: (_, _) => const FarmerHomeScreen(),
           ),
-          farmOverviewProvider.overrideWith(
-            (ref) async => const FarmOverviewTotals(
-              pondCount: 7,
-              biomassKg: 3900,
-              feedKg: 1000,
-              survivalPercent: 75,
-              runningValueRupees: 85000,
-              valuedPondCount: 7,
-            ),
+          GoRoute(
+            path: '/farmer/pond-history',
+            builder: (_, _) => const Scaffold(body: Text('All pond histories')),
           ),
         ],
-        child: MaterialApp.router(theme: AquaTheme.light, routerConfig: router),
-      ),
-    );
-    await t.pumpAndSettle();
-    expect(find.text('Pond History').hitTestable(), findsOneWidget);
-    expect(
-      t.getTopLeft(find.text('Pond History')).dx,
-      greaterThan(t.getTopLeft(find.text('Calculator')).dx),
-    );
-    expect(
-      t.getTopLeft(find.text('Pond History')).dy,
-      closeTo(t.getTopLeft(find.text('Calculator')).dy, 1),
-    );
-    await t.tap(find.text('Pond History'));
-    await t.pumpAndSettle();
-    expect(find.text('All pond histories'), findsOneWidget);
-  });
+      );
+      addTearDown(router.dispose);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            farmerIdentityProvider.overrideWith(
+              (ref) async =>
+                  const FarmerIdentity(name: 'Kumar', farmName: 'Blue Farm'),
+            ),
+            farmOverviewProvider.overrideWith(
+              (ref) async => const FarmOverviewTotals(
+                pondCount: 7,
+                biomassKg: 3900,
+                feedKg: 1000,
+                survivalPercent: 75,
+                runningValueRupees: 85000,
+                valuedPondCount: 7,
+              ),
+            ),
+          ],
+          child: MaterialApp.router(
+            theme: AquaTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Pond History').hitTestable(), findsOneWidget);
+      expect(
+        t.getTopLeft(find.byKey(const ValueKey('home-tool-Pond History'))).dx,
+        greaterThan(
+          t.getTopLeft(find.byKey(const ValueKey('home-tool-Store'))).dx,
+        ),
+      );
+      expect(
+        t.getTopLeft(find.byKey(const ValueKey('home-tool-Pond History'))).dy,
+        closeTo(
+          t.getTopLeft(find.byKey(const ValueKey('home-tool-Store'))).dy,
+          1,
+        ),
+      );
+      await t.tap(find.text('Pond History'));
+      await t.pumpAndSettle();
+      expect(find.text('All pond histories'), findsOneWidget);
+    },
+  );
 
   testWidgets('Start Cycle chooser groups small outlined ready pond cards', (
     t,

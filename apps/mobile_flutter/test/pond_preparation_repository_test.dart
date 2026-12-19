@@ -228,7 +228,7 @@ void main() {
     },
   );
   test(
-    'incoming nursery stocking carries destination preparation to its successor pond',
+    'incoming nursery stocking binds preparation to the same pond and new crop',
     () async {
       final prefs = await SharedPreferences.getInstance();
       final destination = await pond();
@@ -267,10 +267,11 @@ void main() {
       expect(history['preparation_record_count'], 1);
       expect(history['preparation_cost_rupees'], 150);
       expect((history['expenses'] as List).single['pond_id'], target);
-      expect((history['expenses'] as List).single['crop_id'], target);
+      expect(target, 'prep-pond');
+      expect((history['expenses'] as List).single['crop_id'], 'shift');
       expect(
         (await preparation.history('prep-pond'))['preparation_record_count'],
-        0,
+        1,
       );
     },
   );

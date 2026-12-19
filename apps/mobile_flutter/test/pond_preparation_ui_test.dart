@@ -185,7 +185,7 @@ void main() {
         find.byKey(const ValueKey('pond-preparation-message')),
         findsOneWidget,
       );
-      expect(find.text('Start Cycle'), findsNothing);
+      expect(find.text('Start Cycle').hitTestable(), findsOneWidget);
       expect(find.text('Vannamei'), findsNothing);
       expect(
         find.byWidgetPredicate(

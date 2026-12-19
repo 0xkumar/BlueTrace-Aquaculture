@@ -112,78 +112,79 @@ void main() {
     },
   );
 
-  testWidgets('retired Crops filter falls back to Running on narrow screens', (
-    t,
-  ) async {
-    t.view.physicalSize = const Size(320, 780);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final router = GoRouter(
-      initialLocation: '/farmer/ponds',
-      routes: [
-        GoRoute(
-          path: '/farmer/ponds',
-          builder: (_, _) => const FarmerPondsScreen(),
-        ),
-        GoRoute(
-          path: '/farmer/pond/:id/cycles/:cycleId',
-          builder: (_, state) => Scaffold(
-            body: Text(
-              'Saved history ${state.pathParameters['id']} ${state.pathParameters['cycleId']}',
+  testWidgets(
+    'retired Crops filter supports the current All tab on narrow screens',
+    (t) async {
+      t.view.physicalSize = const Size(320, 780);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final router = GoRouter(
+        initialLocation: '/farmer/ponds',
+        routes: [
+          GoRoute(
+            path: '/farmer/ponds',
+            builder: (_, _) => const FarmerPondsScreen(),
+          ),
+          GoRoute(
+            path: '/farmer/pond/:id/cycles/:cycleId',
+            builder: (_, state) => Scaffold(
+              body: Text(
+                'Saved history ${state.pathParameters['id']} ${state.pathParameters['cycleId']}',
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        QuickInputRepository.cyclesKey,
+        _rows.map(jsonEncode).toList(),
+      );
+      await prefs.setString('aqualedger.your-ponds.filter.v1:demo', 'crops');
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pondsProvider.overrideWith((ref) async => _ponds),
+            pondOrganizationProvider.overrideWith(
+              (ref) async => const PondOrganization.empty(),
+            ),
+            seedFarmsProvider.overrideWith((ref) async => const <FarmChoice>[]),
+          ],
+          child: MaterialApp.router(
+            theme: AquaTheme.light,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: child!,
             ),
           ),
         ),
-      ],
-    );
-    addTearDown(router.dispose);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      QuickInputRepository.cyclesKey,
-      _rows.map(jsonEncode).toList(),
-    );
-    await prefs.setString('aqualedger.your-ponds.filter.v1:demo', 'crops');
-    await t.pumpWidget(
-      ProviderScope(
-        overrides: [
-          pondsProvider.overrideWith((ref) async => _ponds),
-          pondOrganizationProvider.overrideWith(
-            (ref) async => const PondOrganization.empty(),
-          ),
-          seedFarmsProvider.overrideWith((ref) async => const <FarmChoice>[]),
-        ],
-        child: MaterialApp.router(
-          theme: AquaTheme.light,
-          routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.5)),
-            child: child!,
-          ),
-        ),
-      ),
-    );
-    await t.pumpAndSettle();
-    expect(find.text('Running\u00a02'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('pond-list-filter')));
-    await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('pond-filter-crops')), findsNothing);
-    for (final value in ['preparation', 'starred']) {
-      expect(find.byKey(ValueKey('pond-filter-$value')), findsWidgets);
-    }
-    expect(find.byKey(const ValueKey('pond-filter-blocks')), findsNothing);
-    await t.tap(find.byKey(const ValueKey('pond-filter-close')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('pond-primary-tab-2')));
-    await t.pumpAndSettle();
-    expect(find.text('All Ponds\u00a02'), findsOneWidget);
-    expect(find.byKey(const ValueKey('pond-card-p1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('pond-card-p2')), findsOneWidget);
-    expect(
-      (prefs.getStringList(QuickInputRepository.cyclesKey))!.length,
-      _rows.length,
-    );
-    expect(t.takeException(), isNull);
-  });
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Running\u00a02'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('pond-list-filter')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pond-filter-crops')), findsNothing);
+      for (final value in ['preparation', 'starred']) {
+        expect(find.byKey(ValueKey('pond-filter-$value')), findsWidgets);
+      }
+      expect(find.byKey(const ValueKey('pond-filter-blocks')), findsNothing);
+      await t.tap(find.byKey(const ValueKey('pond-filter-close')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('pond-primary-tab-0')));
+      await t.pumpAndSettle();
+      expect(find.text('All\u00a02'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-p1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-p2')), findsOneWidget);
+      expect(
+        (prefs.getStringList(QuickInputRepository.cyclesKey))!.length,
+        _rows.length,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
 }

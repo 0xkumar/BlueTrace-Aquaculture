@@ -8,9 +8,13 @@ String? parentDestination(String path) {
   if (path == '/technician/questions') return null;
   if (path.startsWith('/technician/questions/')) return '/technician/questions';
   if (path.startsWith('/farmer/ask-expert/')) return '/farmer/ask-expert';
-  if (path.startsWith('/farmer/events-safety/')) return '/farmer/events-safety';
+  if (path.startsWith('/farmer/blogs/')) return '/farmer/blogs';
   if (path.startsWith('/farmer/calculator/')) return '/farmer/calculator';
   if (path.startsWith('/farmer/blocks/')) return '/farmer/ponds';
+  if (path == '/farmer/create-farm' || path == '/farmer/reset-farm-data') {
+    return '/farmer/farm-settings';
+  }
+  if (path == '/farmer/farm-settings') return '/farmer/profile';
   if (path == '/farmer/edit-blocks') return '/farmer/ponds';
   if (path == '/startup' || path == '/login' || path.endsWith('/home')) {
     return null;

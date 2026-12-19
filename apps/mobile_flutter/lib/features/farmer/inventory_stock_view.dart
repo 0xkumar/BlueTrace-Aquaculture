@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -52,7 +51,7 @@ class InventoryStockView extends StatefulWidget {
   final AsyncValue<StorePlBalance>? plBalance;
   final VoidCallback? onPlRetry, onViewPl;
   final List<InventoryItem> items;
-  // Category is a scroll destination. Every category shares the same list.
+  // 'All' shows the complete warehouse; any other value filters this visit.
   final String category, search;
   final TextEditingController searchController;
   final ValueChanged<String> onCategoryChanged, onSearchChanged;
@@ -69,54 +68,35 @@ class InventoryStockView extends StatefulWidget {
 
 class _InventoryStockViewState extends State<InventoryStockView> {
   final _scroll = ScrollController();
-  final _sectionKeys = {
-    for (final category in [...inventoryCategories, 'PL Purchase'])
-      category: GlobalKey(),
-  };
   double _controlsExtent = 72;
   int _navigationRequest = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleJump(widget.category, animate: false);
-  }
 
   @override
   void didUpdateWidget(InventoryStockView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.category != widget.category) {
-      _scheduleJump(widget.category, animate: true);
+      _scheduleScrollToTop(animate: true);
     } else if (oldWidget.search != widget.search) {
-      _scheduleJump('All', animate: false);
+      _scheduleScrollToTop(animate: false);
     }
     // Visibility only changes the rows. Keep the existing scroll position;
-    // category navigation and search are the only actions that move the list.
+    // category changes and search are the only actions that move the list.
   }
 
-  void _scheduleJump(String category, {required bool animate}) {
+  void _scheduleScrollToTop({required bool animate}) {
     final request = ++_navigationRequest;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !_scroll.hasClients || request != _navigationRequest) {
         return;
       }
-      final target = _sectionKeys[category]?.currentContext?.findRenderObject();
-      final viewport = target == null
-          ? null
-          : RenderAbstractViewport.maybeOf(target);
-      final offset = category == 'All' || target == null || viewport == null
-          ? 0.0
-          // The viewport already accounts for the pinned controls.
-          : viewport.getOffsetToReveal(target, 0).offset;
-      final destination = offset.clamp(0.0, _scroll.position.maxScrollExtent);
       if (animate && !MediaQuery.disableAnimationsOf(context)) {
         await _scroll.animateTo(
-          destination,
+          0,
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
         );
       } else {
-        _scroll.jumpTo(destination);
+        _scroll.jumpTo(0);
       }
     });
   }
@@ -135,7 +115,9 @@ class _InventoryStockViewState extends State<InventoryStockView> {
     final stock = widget.items
         .where(
           (item) =>
-              inventoryCategories.contains(item.category) && item.isSelectable,
+              inventoryCategories.contains(item.category) &&
+              item.isSelectable &&
+              (widget.category == 'All' || item.category == widget.category),
         )
         .toList();
     final matching = stock
@@ -146,12 +128,15 @@ class _InventoryStockViewState extends State<InventoryStockView> {
         .toList();
     final groups = <String, List<InventoryItem>>{
       for (final category in inventoryCategories)
-        if (query.isEmpty || matching.any((item) => item.category == category))
+        if ((widget.category == 'All' || category == widget.category) &&
+            (query.isEmpty ||
+                matching.any((item) => item.category == category)))
           category: visible.where((item) => item.category == category).toList()
             ..sort(_compareProducts),
     };
     final showPl =
         widget.plBalance != null &&
+        (widget.category == 'All' || widget.category == 'PL Purchase') &&
         (query.isEmpty ||
             'vannamei pl purchase shrimp'.contains(query.toLowerCase()));
     final scale = MediaQuery.textScalerOf(context);
@@ -203,7 +188,12 @@ class _InventoryStockViewState extends State<InventoryStockView> {
                       children: [
                         _StoreValueCard(
                           items: stock,
-                          plBalance: widget.plBalance,
+                          category: widget.category,
+                          plBalance:
+                              widget.category == 'All' ||
+                                  widget.category == 'PL Purchase'
+                              ? widget.plBalance
+                              : null,
                           canViewValues: widget.canViewValues,
                           accessLoading: widget.accessLoading,
                           onAccessRetry: widget.onAccessRetry,
@@ -217,7 +207,9 @@ class _InventoryStockViewState extends State<InventoryStockView> {
                           style: StoreTypography.filterLabel,
                           decoration: FormControlDesign.search(
                             InputDecoration(
-                              hintText: 'Search stock',
+                              hintText: widget.category == 'All'
+                                  ? 'Search stock'
+                                  : 'Search ${_categoryLabel(widget.category)} stock',
                               fillColor: InventoryPalette.background,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -282,8 +274,6 @@ class _InventoryStockViewState extends State<InventoryStockView> {
                     padding: EdgeInsets.symmetric(horizontal: gutter),
                     sliver: SliverToBoxAdapter(child: _emptyState()),
                   ),
-                // There are only seven section anchors. Separate sliver adapters
-                // keep every anchor addressable without measuring row heights.
                 for (final group in groups.entries)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20),
@@ -302,7 +292,6 @@ class _InventoryStockViewState extends State<InventoryStockView> {
                     padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20),
                     sliver: SliverToBoxAdapter(
                       child: Padding(
-                        key: _sectionKeys['PL Purchase'],
                         padding: EdgeInsets.zero,
                         child: StorePlStockView(
                           balance: widget.plBalance!,
@@ -322,6 +311,9 @@ class _InventoryStockViewState extends State<InventoryStockView> {
         ),
         StoreRecordAction(
           buttonKey: const ValueKey('warehouse-add-record'),
+          label: widget.category == 'All'
+              ? 'Add a Store Record'
+              : 'Add ${_categoryLabel(widget.category)}',
           onPressed: widget.onAdd,
         ),
       ],
@@ -369,17 +361,18 @@ class _InventoryStockViewState extends State<InventoryStockView> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 4),
-        const Text(
-          'Try a brand, product name or category.',
+        Text(
+          widget.category == 'All'
+              ? 'Try a brand, product name or category.'
+              : 'Try a brand or product name in this category.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: InventoryPalette.muted),
+          style: const TextStyle(fontSize: 13, color: InventoryPalette.muted),
         ),
         TextButton(
           key: const ValueKey('warehouse-clear-filters'),
           onPressed: () {
             widget.searchController.clear();
             widget.onSearchChanged('');
-            widget.onCategoryChanged('All');
           },
           child: const Text('Clear search'),
         ),
@@ -397,7 +390,6 @@ class _InventoryStockViewState extends State<InventoryStockView> {
     return Semantics(
       key: ValueKey('warehouse-category-section-$category'),
       child: Padding(
-        key: _sectionKeys[category],
         padding: EdgeInsets.zero,
         child: WarehouseStockGroup(
           category: category,
@@ -530,6 +522,7 @@ class _StockValue {
 class _StoreValueCard extends StatelessWidget {
   const _StoreValueCard({
     required this.items,
+    required this.category,
     required this.canViewValues,
     required this.accessLoading,
     this.onAccessRetry,
@@ -537,6 +530,7 @@ class _StoreValueCard extends StatelessWidget {
   });
   final AsyncValue<StorePlBalance>? plBalance;
   final List<InventoryItem> items;
+  final String category;
   final bool canViewValues, accessLoading;
   final VoidCallback? onAccessRetry;
 
@@ -555,7 +549,9 @@ class _StoreValueCard extends StatelessWidget {
         ? 'Prices are visible to the farm owner.'
         : value.missing > 0
         ? '${value.isPartial ? 'Known value · ' : ''}Prices unavailable for ${value.missing} ${value.missing == 1 ? 'product' : 'products'}.'
-        : 'Across all categories';
+        : category == 'All'
+        ? 'Across all categories'
+        : '${_categoryLabel(category)} only';
     const numberStyle = TextStyle(
       fontSize: 24,
       height: 1.25,
@@ -563,9 +559,11 @@ class _StoreValueCard extends StatelessWidget {
       color: InventoryPalette.blue,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    const label = Text(
-      'Store value',
-      style: TextStyle(
+    final label = Text(
+      category == 'All'
+          ? 'Store value'
+          : '${_categoryLabel(category)} stock value',
+      style: const TextStyle(
         fontSize: 14,
         height: 1.5,
         fontWeight: FontWeight.w700,

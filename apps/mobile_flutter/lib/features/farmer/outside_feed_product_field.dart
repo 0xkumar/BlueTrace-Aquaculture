@@ -20,9 +20,11 @@ class OutsideFeedProductField extends ConsumerStatefulWidget {
     required this.onSelected,
     this.focusNode,
     this.treatment = false,
+    required this.farmId,
   });
   final String name;
   final String? catalogId;
+  final String farmId;
   final bool enabled, treatment;
   final InputDecoration decoration;
   final FocusNode? focusNode;
@@ -43,8 +45,8 @@ class _OutsideFeedProductFieldState
   String get productKind => widget.treatment ? 'treatment' : 'feed';
   Provider<LocalFeedProductsRepository> get repositoryProvider =>
       widget.treatment
-      ? localTreatmentProductsRepositoryProvider
-      : localFeedProductsRepositoryProvider;
+      ? farmTreatmentProductsRepositoryProvider(widget.farmId)
+      : farmFeedProductsRepositoryProvider(widget.farmId);
   int revision = 0;
   bool adding = false;
   bool entering = false;
@@ -106,8 +108,10 @@ class _OutsideFeedProductFieldState
       }
       if (widget.treatment) {
         ref.invalidate(localTreatmentProductsProvider);
+        ref.invalidate(farmTreatmentProductsProvider(widget.farmId));
       } else {
         ref.invalidate(localFeedProductsProvider);
+        ref.invalidate(farmFeedProductsProvider(widget.farmId));
       }
       setState(() {
         input.text = selectedName;
@@ -144,8 +148,8 @@ class _OutsideFeedProductFieldState
               )
         : ref.watch(feedProductsProvider);
     final local = widget.treatment
-        ? ref.watch(localTreatmentProductsProvider)
-        : ref.watch(localFeedProductsProvider);
+        ? ref.watch(farmTreatmentProductsProvider(widget.farmId))
+        : ref.watch(farmFeedProductsProvider(widget.farmId));
     final products = catalog.value ?? <FeedProductInfo>[];
     final options =
         products

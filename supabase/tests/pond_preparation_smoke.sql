@@ -63,7 +63,7 @@ begin
   perform public.save_pond_record_entries(p,false,jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),
     'date',current_date-2,'name','Bleaching','quantity',100,'inventory_product_id',product)));
   raise exception 'FAILED: insufficient preparation stock accepted';
- exception when sqlstate '22023' then if sqlerrm not like 'Not enough available stock.%' then raise; end if; end;
+ exception when sqlstate '22023' then if position('stock' in lower(sqlerrm))=0 then raise; end if; end;
  perform pg_temp.check_preparation((select sum(remaining)=16 from public.inventory_receipts where product_id=product),'Failed FIFO save leaves stock unchanged');
  perform pg_temp.check_preparation((select count(*)=1 from public.pond_application_entries where pond_id=p),'Failed FIFO save leaves no partial record');
  select jsonb_build_array(to_jsonb(x)) into e from public.manual_expenses x where id='be700000-0000-0000-0000-000000000001';

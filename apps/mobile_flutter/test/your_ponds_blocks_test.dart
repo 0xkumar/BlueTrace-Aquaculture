@@ -11,6 +11,7 @@ import 'package:aqualedger_mobile/core/domain/pond_organization.dart';
 import 'package:aqualedger_mobile/core/domain/pond_list_sort.dart';
 import 'package:aqualedger_mobile/core/models/models.dart';
 import 'package:aqualedger_mobile/features/farmer/farmer_screens.dart';
+import 'package:aqualedger_mobile/features/farmer/pond_activity_screen.dart';
 import 'package:aqualedger_mobile/features/farmer/create_pond_block_screen.dart';
 import 'package:aqualedger_mobile/features/farmer/edit_pond_blocks_screen.dart';
 import 'package:flutter/material.dart';
@@ -194,8 +195,8 @@ Future<GoRouter> _pumpPonds(
 Future<void> _selectFilter(WidgetTester tester, String filter) async {
   const labels = {
     'running': 'Running',
-    'preparation': 'Pond Preparation',
-    'all': 'All Ponds',
+    'preparation': 'Preparation',
+    'all': 'All',
     'ready': 'Ready',
     'starred': 'Starred',
     'blocks': 'Blocks',
@@ -208,8 +209,10 @@ Future<void> _selectFilter(WidgetTester tester, String filter) async {
   }
   await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(ValueKey('pond-filter-$filter')).last);
   await tester.tap(find.byKey(ValueKey('pond-filter-$filter')).last);
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const ValueKey('pond-filter-apply')));
   await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
   await tester.pumpAndSettle();
 }
@@ -274,6 +277,37 @@ Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
 }
 
 void main() {
+  testWidgets(
+    'existing three menu options retain their style and Pond Activity opens for the selected farm',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpPonds(
+        tester,
+        organization: PondOrganizationRepository(demo: true),
+      );
+      await tester.tap(find.byKey(const ValueKey('your-ponds-menu')));
+      await tester.pumpAndSettle();
+      final styles = [
+        for (final label in [
+          'Create Pond',
+          'Create Block',
+          'Edit Block',
+          'Pond Activity',
+        ])
+          DefaultTextStyle.of(tester.element(find.text(label))).style,
+      ];
+      expect(styles.every((style) => style == styles.first), isTrue);
+      await tester.tap(find.text('Pond Activity'));
+      await tester.pumpAndSettle();
+      final screen = tester.widget<PondActivityScreen>(
+        find.byType(PondActivityScreen),
+      );
+      expect(screen.farmId, 'farm');
+      expect(screen.farmName, 'Blue Farm');
+      expect(find.text('No Pond Activity yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   setUp(
     () => SharedPreferences.setMockInitialValues({
       'aqualedger.your-ponds.filter.v1:demo': 'all',
@@ -283,34 +317,42 @@ void main() {
     }),
   );
 
-  testWidgets('Fresh list opens Running with three equal compact tabs', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    await _pumpPonds(
-      tester,
-      organization: PondOrganizationRepository(demo: true),
-      ponds: [
-        _pond('one', 'Running pond'),
-        _pond('two', 'Preparing pond', running: false, preparation: 1),
-        _pond('three', 'Ready pond', running: false),
-      ],
-    );
-    final sizes = [
-      for (var i = 0; i < 3; i++)
-        tester.getSize(find.byKey(ValueKey('pond-primary-tab-$i'))),
-    ];
-    expect(sizes.map((s) => s.height).toSet(), {32.0});
-    expect(sizes[0].width, closeTo(sizes[1].width, .01));
-    expect(sizes[1].width, closeTo(sizes[2].width, .01));
-    expect(find.text('Running\u00a01'), findsOneWidget);
-    expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-    expect(find.text('Ready\u00a01'), findsOneWidget);
-    expect(find.byKey(const ValueKey('pond-card-one')), findsOneWidget);
-    expect(find.byKey(const ValueKey('pond-card-two')), findsNothing);
-    expect(find.byKey(const ValueKey('pond-list-sort')), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'Fresh list opens All with All Running Starred as equal compact tabs',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpPonds(
+        tester,
+        organization: PondOrganizationRepository(demo: true),
+        ponds: [
+          _pond('one', 'Running pond'),
+          _pond('two', 'Preparing pond', running: false, preparation: 1),
+          _pond('three', 'Ready pond', running: false),
+        ],
+      );
+      final sizes = [
+        for (var i = 0; i < 3; i++)
+          tester.getSize(find.byKey(ValueKey('pond-primary-tab-$i'))),
+      ];
+      expect(sizes.map((s) => s.height).toSet(), {32.0});
+      expect(sizes[0].width, closeTo(sizes[1].width, .01));
+      expect(sizes[1].width, closeTo(sizes[2].width, .01));
+      expect(find.text('All\u00a03'), findsOneWidget);
+      expect(find.text('Running\u00a01'), findsOneWidget);
+      expect(find.text('Starred\u00a00'), findsOneWidget);
+      expect(
+        tester
+            .widget<Material>(find.byKey(const ValueKey('pond-primary-tab-0')))
+            .color,
+        AquaColors.brand,
+      );
+      for (final id in ['one', 'two', 'three']) {
+        expect(find.byKey(ValueKey('pond-card-$id')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('pond-list-sort')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final states in [
     (false, false),
@@ -320,7 +362,7 @@ void main() {
   ]) {
     for (final width in [320.0, 390.0]) {
       testWidgets(
-        'Default tabs follow preparation=${states.$1}, ready=${states.$2} at $width',
+        'Default tabs stay All Running Starred with preparation=${states.$1}, ready=${states.$2} at $width',
         (tester) async {
           SharedPreferences.setMockInitialValues({});
           final capture = GlobalKey();
@@ -344,17 +386,9 @@ void main() {
                 ),
               )
               .data!;
-          expect(tab(0), startsWith('Running\u00a0'));
-          expect(
-            tab(1),
-            startsWith(states.$1 ? 'Pond Preparation\u00a0' : 'Ready\u00a0'),
-          );
-          expect(
-            tab(2),
-            startsWith(
-              states.$1 && states.$2 ? 'Ready\u00a0' : 'All Ponds\u00a0',
-            ),
-          );
+          expect(tab(0), startsWith('All\u00a0'));
+          expect(tab(1), 'Running\u00a01');
+          expect(tab(2), 'Starred\u00a00');
           for (var index = 0; index < 3; index++) {
             expect(
               tester
@@ -379,7 +413,7 @@ void main() {
   }
 
   testWidgets(
-    'Refresh adapts defaults and search leaves their categories stable',
+    'All to Preparation replaces only Starred and survives tabs refresh search and reopening',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       var source = [
@@ -387,11 +421,33 @@ void main() {
         _pond('two', 'Preparing pond', running: false, preparation: 1),
         _pond('three', 'Ready pond', running: false),
       ];
+      final organization = PondOrganizationRepository(demo: true);
       await _pumpPonds(
         tester,
-        organization: PondOrganizationRepository(demo: true),
+        organization: organization,
         pondsLoader: () async => source,
       );
+      expect(find.text('All\u00a03'), findsOneWidget);
+      await _selectFilter(tester, 'preparation');
+      expect(find.text('All\u00a03'), findsOneWidget);
+      expect(find.text('Running\u00a01'), findsOneWidget);
+      expect(find.text('Preparation\u00a01'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-two')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-one')), findsNothing);
+      expect(find.byKey(const ValueKey('pond-card-three')), findsNothing);
+      expect(
+        tester
+            .widget<Material>(find.byKey(const ValueKey('pond-primary-tab-2')))
+            .color,
+        AquaColors.brand,
+      );
+      await _selectFilter(tester, 'all');
+      expect(find.text('Preparation\u00a01'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-three')), findsOneWidget);
+      await _selectFilter(tester, 'running');
+      expect(find.text('Preparation\u00a01'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-one')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-two')), findsNothing);
       await _selectFilter(tester, 'preparation');
       final container = ProviderScope.containerOf(
         tester.element(find.byType(FarmerPondsScreen)),
@@ -399,23 +455,14 @@ void main() {
       source = [source.first, source.last];
       container.invalidate(pondsProvider);
       await tester.pumpAndSettle();
-      expect(find.text('Ready\u00a01'), findsOneWidget);
-      expect(find.text('All Ponds\u00a02'), findsOneWidget);
-      expect(
-        tester
-            .widget<Material>(find.byKey(const ValueKey('pond-primary-tab-1')))
-            .color,
-        AquaColors.brand,
-      );
+      expect(find.text('Preparation\u00a00'), findsOneWidget);
+      expect(find.text('All\u00a02'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-three')), findsNothing);
       source = [
         source.first,
         _pond('two', 'Preparing pond', running: false, preparation: 1),
+        source.last,
       ];
-      container.invalidate(pondsProvider);
-      await tester.pumpAndSettle();
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-      expect(find.text('All Ponds\u00a02'), findsOneWidget);
-      source = [...source, _pond('three', 'Ready pond', running: false)];
       container.invalidate(pondsProvider);
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -423,9 +470,21 @@ void main() {
         'Preparing',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Ready\u00a00'), findsOneWidget);
-      expect(find.text('All Ponds\u00a01'), findsNothing);
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
+      expect(find.text('Preparation\u00a01'), findsOneWidget);
+      expect(find.text('All\u00a01'), findsOneWidget);
+      expect(find.text('Running\u00a00'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await _pumpPonds(tester, organization: organization, ponds: source);
+      expect(find.text('Preparation\u00a01'), findsOneWidget);
+      expect(find.text('All\u00a03'), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-two')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pond-card-one')), findsNothing);
+      expect(
+        await PondListPreferences().loadPrimaryLayout(),
+        'all,running,preparation',
+      );
+      expect(await PondListPreferences().loadTabSlot(), 2);
       expect(tester.takeException(), isNull);
     },
   );
@@ -448,7 +507,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pond-primary-tab-0')),
-          matching: find.text('All Ponds\u00a03'),
+          matching: find.text('All\u00a03'),
         ),
         findsOneWidget,
       );
@@ -462,7 +521,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('pond-primary-tab-0')),
-          matching: find.text('All Ponds\u00a03'),
+          matching: find.text('All\u00a03'),
         ),
         findsOneWidget,
       );
@@ -471,19 +530,80 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pond-filter-reset')));
       await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
       await tester.pumpAndSettle();
+      expect(find.text('All\u00a03'), findsOneWidget);
       expect(find.text('Running\u00a01'), findsOneWidget);
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-      expect(find.text('Ready\u00a01'), findsOneWidget);
+      expect(find.text('Starred\u00a00'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'Legacy All default migrates to Ready when preparation and ready exist',
+    'All and Running can be chosen from the sheet without replacing saved Ready',
     (tester) async {
+      final organization = PondOrganizationRepository(demo: true);
+      final source = [
+        _pond('one', 'Running pond'),
+        _pond('two', 'Ready pond', running: false),
+      ];
+      await _pumpPonds(tester, organization: organization, ponds: source);
+      await _selectFilter(tester, 'ready');
+      for (final fixed in ['all', 'running']) {
+        await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
+        await tester.pumpAndSettle();
+        for (final view in [
+          'all',
+          'running',
+          'starred',
+          'preparation',
+          'ready',
+        ]) {
+          expect(find.byKey(ValueKey('pond-filter-$view')), findsOneWidget);
+        }
+        await tester.tap(find.byKey(ValueKey('pond-filter-$fixed')));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('pond-filter-apply')),
+        );
+        await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+        await _pumpPonds(tester, organization: organization, ponds: source);
+        expect(find.text('All\u00a02'), findsOneWidget);
+        expect(find.text('Running\u00a01'), findsOneWidget);
+        expect(find.text('Ready\u00a01'), findsOneWidget);
+        final selected = fixed == 'all' ? 0 : 1;
+        expect(
+          tester
+              .widget<Material>(
+                find.byKey(ValueKey('pond-primary-tab-$selected')),
+              )
+              .color,
+          AquaColors.brand,
+        );
+        expect(
+          await PondListPreferences().loadPrimaryLayout(),
+          'all,running,ready',
+        );
+        expect(await PondListPreferences().loadFilter(), fixed);
+        expect(find.byKey(const ValueKey('pond-card-one')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('pond-card-two')),
+          fixed == 'all' ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final saved in ['all', 'running', 'preparation', 'ready', 'starred']) {
+    testWidgets('Legacy saved $saved maps to its fixed or third slot', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({
-        'aqualedger.your-ponds.filter.v1:demo': 'all',
-        'aqualedger.your-ponds.tab-slot.v1:demo': '2',
+        'aqualedger.your-ponds.filter.v1:demo': saved,
+        'aqualedger.your-ponds.tab-slot.v1:demo': '1',
+        'aqualedger.your-ponds.primary-layout.v1:demo':
+            'running,preparation,ready',
       });
       await _pumpPonds(
         tester,
@@ -494,16 +614,37 @@ void main() {
           _pond('three', 'Ready pond', running: false),
         ],
       );
+      expect(find.text('All\u00a03'), findsOneWidget);
       expect(find.text('Running\u00a01'), findsOneWidget);
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-      expect(find.text('Ready\u00a01'), findsOneWidget);
-      expect(find.text('All Ponds\u00a03'), findsNothing);
+      final slot = saved == 'all'
+          ? 0
+          : saved == 'running'
+          ? 1
+          : 2;
+      expect(
+        tester
+            .widget<Material>(find.byKey(ValueKey('pond-primary-tab-$slot')))
+            .color,
+        AquaColors.brand,
+      );
+      final third = saved == 'preparation'
+          ? 'Preparation\u00a01'
+          : saved == 'ready'
+          ? 'Ready\u00a01'
+          : 'Starred\u00a00';
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('pond-primary-tab-2')),
+          matching: find.text(third),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
-    },
-  );
+    });
+  }
 
   testWidgets(
-    'Starred replaces whichever primary tab is active and includes all states',
+    'Starred restores only the third tab from every view and includes all states',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         SeedRepository.pondsKey: [
@@ -523,12 +664,12 @@ void main() {
           _pond('three', 'Ready pond', running: false),
         ],
       );
-      for (final entry in ['running', 'preparation', 'ready'].asMap().entries) {
-        await _selectFilter(tester, entry.value);
+      for (final view in ['all', 'running', 'preparation', 'ready']) {
+        await _selectFilter(tester, view);
         await _selectFilter(tester, 'starred');
         expect(
           find.descendant(
-            of: find.byKey(ValueKey('pond-primary-tab-${entry.key}')),
+            of: find.byKey(const ValueKey('pond-primary-tab-2')),
             matching: find.text('Starred\u00a03'),
           ),
           findsOneWidget,
@@ -551,43 +692,49 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Filter cancellation discards drafts and Reset restores active primary',
-    (tester) async {
-      await _pumpPonds(
-        tester,
-        organization: PondOrganizationRepository(demo: true),
-        ponds: [
-          _pond('one', 'Running pond'),
-          _pond('two', 'Preparing pond', running: false, preparation: 1),
-        ],
-      );
-      await _selectFilter(tester, 'preparation');
-      await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('pond-filter-ready')));
-      await tester.tap(find.byKey(const ValueKey('pond-filter-close')));
-      await tester.pumpAndSettle();
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-      expect(await PondListPreferences().loadFilter(), 'preparation');
-      await _selectFilter(tester, 'ready');
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('pond-primary-tab-1')),
-          matching: find.text('Ready\u00a00'),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('pond-filter-reset')));
-      await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
-      await tester.pumpAndSettle();
-      expect(find.text('Pond Preparation\u00a01'), findsOneWidget);
-      expect(await PondListPreferences().loadSort(), 'doc');
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('Filter cancellation discards drafts and Reset restores All', (
+    tester,
+  ) async {
+    await _pumpPonds(
+      tester,
+      organization: PondOrganizationRepository(demo: true),
+      ponds: [
+        _pond('one', 'Running pond'),
+        _pond('two', 'Preparing pond', running: false, preparation: 1),
+      ],
+    );
+    await _selectFilter(tester, 'preparation');
+    await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pond-filter-ready')));
+    await tester.tap(find.byKey(const ValueKey('pond-filter-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Preparation\u00a01'), findsOneWidget);
+    expect(await PondListPreferences().loadFilter(), 'preparation');
+    await _selectFilter(tester, 'ready');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pond-primary-tab-2')),
+        matching: find.text('Ready\u00a00'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('pond-filter-reset')));
+    await tester.tap(find.byKey(const ValueKey('pond-filter-apply')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready\u00a00'), findsOneWidget);
+    expect(find.text('All\u00a02'), findsOneWidget);
+    expect(find.text('Running\u00a01'), findsOneWidget);
+    expect(await PondListPreferences().loadFilter(), 'all');
+    expect(
+      await PondListPreferences().loadPrimaryLayout(),
+      'all,running,ready',
+    );
+    expect(await PondListPreferences().loadSort(), 'doc');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Specific block stays in selected tab and stale or empty blocks disappear',
@@ -672,7 +819,7 @@ void main() {
             _pond('three', 'Pond A3', running: false),
           ],
         );
-        await _capture(tester, key, 'running-${width.toInt()}');
+        await _capture(tester, key, 'all-${width.toInt()}');
         await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
         await tester.pumpAndSettle();
         await _capture(tester, key, 'filter-${width.toInt()}');
@@ -794,7 +941,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> expectSort(WidgetTester tester, PondListSort value) async {
+  Future<void> expectSort(
+    WidgetTester tester,
+    PondListSort value, {
+    bool? enabled,
+  }) async {
     await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
     await tester.pumpAndSettle();
     expect(
@@ -805,71 +956,147 @@ void main() {
           .initialValue,
       value,
     );
+    if (enabled != null) {
+      final dropdown = tester.widget<DropdownButtonFormField<PondListSort>>(
+        find.byType(DropdownButtonFormField<PondListSort>),
+      );
+      expect(dropdown.onChanged != null, enabled);
+    }
     await tester.tap(find.byKey(const ValueKey('pond-filter-close')));
     await tester.pumpAndSettle();
   }
 
   testWidgets(
-    'Sort By reorders ponds and survives reopening, filters and refresh',
+    'All always sorts Running by DOC and A-Z then Preparation then Ready despite saved Name',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'aqualedger.your-ponds.sort.v1:demo': 'pondName',
+      });
+      final capture = GlobalKey();
+      await _pumpPonds(
+        tester,
+        organization: PondOrganizationRepository(demo: true),
+        height: 2200,
+        capture: capture,
+        ponds: [
+          _pond('ready', 'Pond 0', running: false),
+          _pond('low', 'Pond 1', doc: 0),
+          _pond('prep', 'Pond 99', running: false, preparation: 1),
+          _pond('tie-ten', 'Pond 10', doc: 50),
+          _pond('high', 'Pond 5', doc: 80),
+          _pond('tie-two', 'Pond 2', doc: 50),
+        ],
+      );
+      expect(pondOrder(tester), [
+        'pond-card-high',
+        'pond-card-tie-ten',
+        'pond-card-tie-two',
+        'pond-card-low',
+        'pond-card-prep',
+        'pond-card-ready',
+      ]);
+      await expectSort(tester, PondListSort.doc, enabled: false);
+      expect(await PondListPreferences().loadSort(), 'pondName');
+      if (Platform.environment['BLUETRACE_CAPTURE_ALL_FIXED_SORT'] == '1') {
+        await _loadCaptureFonts(tester);
+        await tester.pumpAndSettle();
+        await _capture(tester, capture, 'all-fixed-order-saved-name');
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Running name sort survives All fixed ordering reopening and refresh',
     (tester) async {
       final source = [
         _pond('ten', 'Pond 10', doc: 80, farm: 'second-farm'),
         _pond('one', 'Pond 1', running: false),
         _pond('two', 'pond 2', doc: 30),
       ];
-      await _pumpPonds(
-        tester,
-        organization: PondOrganizationRepository(demo: true),
-        ponds: source,
-      );
-      await expectSort(tester, PondListSort.doc);
+      final organization = PondOrganizationRepository(demo: true);
+      await _pumpPonds(tester, organization: organization, ponds: source);
+      await expectSort(tester, PondListSort.doc, enabled: false);
       expect(pondOrder(tester), [
         'pond-card-ten',
         'pond-card-two',
         'pond-card-one',
-      ]);
-      await selectSort(tester, 'pondName');
-      await expectSort(tester, PondListSort.pondName);
-      expect(pondOrder(tester), [
-        'pond-card-one',
-        'pond-card-two',
-        'pond-card-ten',
       ]);
       await _selectFilter(tester, 'running');
+      await selectSort(tester, 'pondName');
+      await expectSort(tester, PondListSort.pondName, enabled: true);
       expect(pondOrder(tester), ['pond-card-two', 'pond-card-ten']);
       await _selectFilter(tester, 'all');
+      await expectSort(tester, PondListSort.doc, enabled: false);
+      expect(pondOrder(tester), [
+        'pond-card-ten',
+        'pond-card-two',
+        'pond-card-one',
+      ]);
+      expect(await PondListPreferences().loadSort(), 'pondName');
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
       await _pumpPonds(
         tester,
-        organization: PondOrganizationRepository(demo: true),
+        organization: organization,
         ponds: source.reversed.toList(),
       );
-      await expectSort(tester, PondListSort.pondName);
+      await expectSort(tester, PondListSort.doc, enabled: false);
       expect(pondOrder(tester), [
-        'pond-card-one',
-        'pond-card-two',
         'pond-card-ten',
+        'pond-card-two',
+        'pond-card-one',
       ]);
+      await _selectFilter(tester, 'running');
+      await expectSort(tester, PondListSort.pondName, enabled: true);
+      expect(pondOrder(tester), ['pond-card-two', 'pond-card-ten']);
       await selectSort(tester, 'doc');
-      await expectSort(tester, PondListSort.doc);
-      expect(pondOrder(tester), [
-        'pond-card-ten',
-        'pond-card-two',
-        'pond-card-one',
-      ]);
+      await expectSort(tester, PondListSort.doc, enabled: true);
+      expect(pondOrder(tester), ['pond-card-ten', 'pond-card-two']);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
-      await _pumpPonds(
-        tester,
-        organization: PondOrganizationRepository(demo: true),
-        ponds: source,
-      );
-      await expectSort(tester, PondListSort.doc);
+      await _pumpPonds(tester, organization: organization, ponds: source);
+      await expectSort(tester, PondListSort.doc, enabled: true);
+      expect(pondOrder(tester), ['pond-card-ten', 'pond-card-two']);
       expect(source.first.id, 'ten');
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Filter draft switches All fixed DOC and Running saved Name without changing preferences',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'aqualedger.your-ponds.sort.v1:demo': 'pondName',
+      });
+      await _pumpPonds(
+        tester,
+        organization: PondOrganizationRepository(demo: true),
+      );
+      await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
+      await tester.pumpAndSettle();
+      DropdownButtonFormField<PondListSort> dropdown() =>
+          tester.widget<DropdownButtonFormField<PondListSort>>(
+            find.byType(DropdownButtonFormField<PondListSort>),
+          );
+      expect(dropdown().initialValue, PondListSort.doc);
+      expect(dropdown().onChanged, isNull);
+      await tester.tap(find.byKey(const ValueKey('pond-filter-running')));
+      await tester.pumpAndSettle();
+      expect(dropdown().initialValue, PondListSort.pondName);
+      expect(dropdown().onChanged, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('pond-filter-all')));
+      await tester.pumpAndSettle();
+      expect(dropdown().initialValue, PondListSort.doc);
+      expect(dropdown().onChanged, isNull);
+      await tester.tap(find.byKey(const ValueKey('pond-filter-close')));
+      await tester.pumpAndSettle();
+      expect(await PondListPreferences().loadSort(), 'pondName');
+      expect(find.text('All\u00a02'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final size in [(390.0, 1.0), (320.0, 1.5), (320.0, 2.0)]) {
     testWidgets('Unified filter stays compact on the right and fits at $size', (
       tester,
@@ -884,6 +1111,8 @@ void main() {
       final filter = find.byKey(const ValueKey('pond-list-filter'));
       expect(tester.getSize(filter), const Size(28, 28));
       expect(tester.getTopRight(filter).dx, closeTo(size.$1 - 16, 1));
+      await expectSort(tester, PondListSort.doc, enabled: false);
+      await _selectFilter(tester, 'running');
       await selectSort(tester, 'pondName');
       await expectSort(tester, PondListSort.pondName);
       expect(tester.takeException(), isNull);
@@ -1021,7 +1250,7 @@ void main() {
     await tester.pumpAndSettle();
     expect((await organization.load()).blocks.single.name, 'New block');
     await _dismissSuccess(tester, 'Block created');
-    final filter = find.byKey(const ValueKey('pond-primary-tab-0'));
+    final filter = find.byKey(const ValueKey('pond-primary-tab-1'));
     expect(
       find.descendant(of: filter, matching: find.text('Running\u00a02')),
       findsOneWidget,
@@ -1407,6 +1636,7 @@ void main() {
       initialLocation: '/farmer/blocks/${block.id}',
     );
     for (final tab in ['all', 'running', 'ready']) {
+      await tester.ensureVisible(find.byKey(ValueKey('block-filter-$tab')));
       await tester.tap(find.byKey(ValueKey('block-filter-$tab')));
       await tester.pumpAndSettle();
       expect(find.text('0 ponds'), findsOneWidget);
@@ -1717,7 +1947,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Your Ponds menu offers three text-only actions', (tester) async {
+  testWidgets('Your Ponds menu offers four matching text-only actions', (
+    tester,
+  ) async {
     await _pumpPonds(
       tester,
       organization: PondOrganizationRepository(demo: true),
@@ -1727,7 +1959,12 @@ void main() {
     expect(find.text('Create Pond'), findsOneWidget);
     expect(find.text('Create Block'), findsOneWidget);
     expect(find.text('Edit Block'), findsOneWidget);
-    for (final label in ['Create Pond', 'Create Block', 'Edit Block']) {
+    for (final label in [
+      'Create Pond',
+      'Create Block',
+      'Edit Block',
+      'Pond Activity',
+    ]) {
       final item = find.ancestor(
         of: find.text(label),
         matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
@@ -1756,11 +1993,9 @@ void main() {
     }
     await tester.tap(find.byKey(const ValueKey('pond-list-filter')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('pond-filter-starred')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('pond-filter-preparation')),
-      findsOneWidget,
-    );
+    for (final view in ['all', 'running', 'starred', 'preparation', 'ready']) {
+      expect(find.byKey(ValueKey('pond-filter-$view')), findsOneWidget);
+    }
     expect(find.byKey(const ValueKey('pond-filter-blocks')), findsNothing);
     expect(find.byKey(const ValueKey('pond-list-sort')), findsOneWidget);
     expect(tester.takeException(), isNull);

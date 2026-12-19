@@ -7,12 +7,31 @@ String pondListSortLabel(PondListSort value) => switch (value) {
   PondListSort.pondName => 'Pond Name',
 };
 
-int comparePondsForList(PondSummary a, PondSummary b, PondListSort sort) {
+int comparePondsForList(
+  PondSummary a,
+  PondSummary b,
+  PondListSort sort, {
+  bool alphabeticalNames = false,
+}) {
   if (sort == PondListSort.doc) {
-    final aDoc = a.isStocked && !a.cycleClosed ? a.doc : -1;
-    final bDoc = b.isStocked && !b.cycleClosed ? b.doc : -1;
-    final doc = bDoc.compareTo(aDoc);
-    if (doc != 0) return doc;
+    int group(PondSummary pond) => pond.isStocked && !pond.cycleClosed
+        ? 0
+        : pond.isPreparing
+        ? 1
+        : 2;
+    final aGroup = group(a), bGroup = group(b);
+    final status = aGroup.compareTo(bGroup);
+    if (status != 0) return status;
+    if (aGroup == 0) {
+      final doc = b.doc.compareTo(a.doc);
+      if (doc != 0) return doc;
+    }
+  }
+  if (alphabeticalNames) {
+    final name = a.name.trim().toLowerCase().compareTo(
+      b.name.trim().toLowerCase(),
+    );
+    return name != 0 ? name : a.id.compareTo(b.id);
   }
   final parts = RegExp(r'\d+|\D+');
   final left = parts

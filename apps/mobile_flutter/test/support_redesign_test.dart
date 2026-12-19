@@ -1,7 +1,6 @@
 import 'package:aqualedger_mobile/core/widgets/aqua_dropdown.dart';
 import 'package:aqualedger_mobile/core/data/community_repository.dart';
 import 'package:aqualedger_mobile/features/support/community_screens.dart';
-import 'package:aqualedger_mobile/features/support/expert_screens.dart';
 import 'package:aqualedger_mobile/features/support/support_page_design.dart';
 import 'package:aqualedger_mobile/features/support/discussion_page_design.dart';
 import 'package:flutter/material.dart';
@@ -61,31 +60,6 @@ Future<void> _category(WidgetTester tester, String label) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
-
-  testWidgets(
-    'Farm Guide topics and search retain the matching sourced guide',
-    (tester) async {
-      _phone(tester);
-      await _open(tester, const SafetyEventsScreen(), '/farmer/events-safety');
-      expect(find.text('Prepare the pond before stocking'), findsOneWidget);
-      expect(find.text('Read the feeding trays'), findsOneWidget);
-      await _filter(tester, 'Feed');
-      expect(find.text('Read the feeding trays'), findsOneWidget);
-      expect(find.text('Prepare the pond before stocking'), findsNothing);
-      await _filter(tester, 'All');
-      await tester.enterText(find.byType(TextField), 'daily water');
-      await tester.pumpAndSettle();
-      expect(find.text('Make daily water checks useful'), findsOneWidget);
-      expect(find.text('Prepare the pond before stocking'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.text(supportChecklist.title),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text(supportChecklist.title), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets('Ask Expert combines search, category and answer-state filters', (
     tester,
@@ -214,19 +188,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final page in ['guide', 'discussions', 'compose']) {
+  for (final page in ['discussions', 'compose']) {
     testWidgets('$page fits 360px with enlarged text and remains scrollable', (
       tester,
     ) async {
       _phone(tester);
       await seedSupportDiscussions(longContent: true);
       final screen = switch (page) {
-        'guide' => const SafetyEventsScreen(),
         'discussions' => const CommunityFeedScreen(),
         _ => const CommunityComposeScreen(),
       };
       final path = switch (page) {
-        'guide' => '/farmer/events-safety',
         'discussions' => '/farmer/ask-expert',
         _ => '/farmer/ask-expert/new',
       };

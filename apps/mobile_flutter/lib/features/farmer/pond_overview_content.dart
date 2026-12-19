@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../app/theme.dart';
 import '../../core/data/pond_overview_repository.dart';
@@ -43,6 +43,7 @@ class PondOverviewContent extends StatelessWidget {
     required this.cropFeedLoading,
     required this.cropFeedError,
     required this.growth,
+    required this.insights,
     required this.growthLoading,
     required this.growthError,
     required this.onDailyRecords,
@@ -57,6 +58,7 @@ class PondOverviewContent extends StatelessWidget {
   final String? shareCode, farmName;
   final PondCropFeedBreakdown? cropFeed;
   final PondWeightReading? growth;
+  final PondInsightsData? insights;
   final bool farmLoading, cropFeedLoading, cropFeedError;
   final bool growthLoading, growthError;
   final bool summaryRefreshing;
@@ -96,6 +98,7 @@ class PondOverviewContent extends StatelessWidget {
                       cropFeedLoading: cropFeedLoading,
                       cropFeedError: cropFeedError,
                       growth: growth,
+                      insights: insights,
                       growthLoading: growthLoading,
                       growthError: growthError,
                       summaryRefreshing: summaryRefreshing,
@@ -171,6 +174,57 @@ class PondOverviewContent extends StatelessWidget {
   );
 }
 
+class PondStartCycleFooter extends StatelessWidget {
+  const PondStartCycleFooter({super.key, required this.onStartCycle});
+
+  final VoidCallback onStartCycle;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(top: BorderSide(color: PondOverviewStyle.line)),
+    ),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+        child: Align(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 584),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('pond-overview-start-cycle'),
+                onPressed: onStartCycle,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AquaColors.brand,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: PondOverviewStyle.text(
+                    14,
+                    weight: FontWeight.w800,
+                  ),
+                ),
+                icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                label: const Text('Start Cycle'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _Identity extends StatelessWidget {
   const _Identity({
     required this.pond,
@@ -188,176 +242,173 @@ class _Identity extends StatelessWidget {
     final area = pond.areaSquareMeters == null
         ? null
         : (pond.areaSquareMeters! / 4046.8564224).toStringAsFixed(2);
-    final status = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            color: active ? AquaColors.success : PondOverviewStyle.muted,
-            shape: BoxShape.circle,
-          ),
+    final status = active
+        ? 'Running'
+        : pond.isPreparing
+        ? 'Pond Preparation'
+        : 'Ready';
+    final doc = Container(
+      key: const ValueKey('pond-overview-doc-badge'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AquaColors.brandSoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'DOC ${pond.doc}',
+        key: const ValueKey('pond-overview-status-doc'),
+        style: PondOverviewStyle.text(
+          16,
+          color: PondOverviewStyle.primary,
+          weight: FontWeight.w800,
         ),
-        const SizedBox(width: 5),
-        Text(
-          active
-              ? 'Running'
-              : pond.isPreparing
-              ? 'Pond Preparation'
-              : 'Ready',
-          style: PondOverviewStyle.text(
-            11,
-            color: active ? AquaColors.success : PondOverviewStyle.muted,
-            weight: FontWeight.w700,
-          ),
-        ),
-      ],
+      ),
     );
-    final name = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          pond.name,
-          style: PondOverviewStyle.text(
-            26,
-            weight: FontWeight.w800,
-            height: 1.18,
-          ).copyWith(letterSpacing: -.7),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          farmName ?? (farmLoading ? 'Loading farm…' : 'Farm unavailable'),
-          style: PondOverviewStyle.text(12, color: PondOverviewStyle.muted),
-        ),
-      ],
+    final name = Text(
+      pond.name,
+      style: PondOverviewStyle.text(
+        24,
+        height: 1.2,
+        weight: FontWeight.w800,
+      ).copyWith(letterSpacing: -.6),
     );
+    final facts = [
+      (
+        'area',
+        'Area',
+        area == null
+            ? 'Not recorded'
+            : '$area ${area == '1.00' ? 'acre' : 'acres'}',
+      ),
+      (
+        'stocked-date',
+        'Stocked',
+        !active || pond.cultureStartDate == null
+            ? '—'
+            : DateFormat('d MMM yyyy').format(pond.cultureStartDate!),
+      ),
+      (
+        'stocked-pl',
+        'PL',
+        !active
+            ? '—'
+            : NumberFormat.decimalPattern(
+                'en_IN',
+              ).format(pond.purchasedPl + pond.bonusPl),
+      ),
+      (
+        'species',
+        'Species',
+        !active
+            ? '—'
+            : pond.species == Species.tiger
+            ? 'Tiger'
+            : 'Vannamei',
+      ),
+    ];
     return _Panel(
       widgetKey: const ValueKey('pond-overview-header'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxWidth < 280 ||
-                    MediaQuery.textScalerOf(context).scale(12) > 16) {
+              builder: (context, box) {
+                if (MediaQuery.textScalerOf(context).scale(12) > 17 ||
+                    box.maxWidth < 220) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [name, const SizedBox(height: 10), status],
+                    children: [
+                      name,
+                      if (active) ...[const SizedBox(height: 8), doc],
+                    ],
                   );
                 }
                 return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: name),
-                    const SizedBox(width: 10),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: status,
-                    ),
+                    if (active) ...[const SizedBox(width: 8), doc],
                   ],
                 );
               },
             ),
-            if (active) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 5,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'DOC ${pond.doc}',
-                    style: PondOverviewStyle.text(
-                      11,
-                      color: PondOverviewStyle.muted,
-                      weight: FontWeight.w600,
-                    ),
+            const SizedBox(height: 6),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 5,
+              children: [
+                Text(
+                  farmName ??
+                      (farmLoading ? 'Loading farm…' : 'Farm unavailable'),
+                  style: PondOverviewStyle.text(
+                    11,
+                    color: PondOverviewStyle.muted,
                   ),
-                  Container(
-                    width: 1,
-                    height: 16,
-                    color: PondOverviewStyle.line,
-                  ),
-                  Text(
-                    '${pond.doc} ${pond.doc == 1 ? 'day' : 'days'} of culture',
-                    style: PondOverviewStyle.text(
-                      11,
-                      color: PondOverviewStyle.muted,
-                      weight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final paired =
-                    constraints.maxWidth >= 240 &&
-                    MediaQuery.textScalerOf(context).scale(12) <= 18;
-                final width = paired
-                    ? (constraints.maxWidth - 16) / 2
-                    : constraints.maxWidth;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final fact in [
-                      (
-                        'Area',
-                        area == null
-                            ? 'Not recorded'
-                            : '$area ${area == '1.00' ? 'acre' : 'acres'}',
+                    Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? AquaColors.success
+                            : PondOverviewStyle.muted,
+                        shape: BoxShape.circle,
                       ),
-                      (
-                        'Species',
-                        !active
-                            ? '—'
-                            : pond.species == Species.tiger
-                            ? 'Tiger'
-                            : 'Vannamei',
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      status,
+                      style: PondOverviewStyle.text(
+                        10.5,
+                        color: active
+                            ? AquaColors.success
+                            : PondOverviewStyle.muted,
+                        weight: FontWeight.w700,
                       ),
-                      (
-                        'Stocked date',
-                        !active || pond.cultureStartDate == null
-                            ? '—'
-                            : DateFormat(
-                                'd MMM yyyy',
-                              ).format(pond.cultureStartDate!),
-                      ),
-                      (
-                        'Stocked PL',
-                        !active
-                            ? '—'
-                            : NumberFormat.decimalPattern(
-                                'en_IN',
-                              ).format(pond.purchasedPl + pond.bonusPl),
-                      ),
-                    ])
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const _Rule(),
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, box) {
+                final paired =
+                    box.maxWidth >= 240 &&
+                    MediaQuery.textScalerOf(context).scale(12) <= 17;
+                final width = paired ? (box.maxWidth - 12) / 2 : box.maxWidth;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    for (final fact in facts)
                       SizedBox(
                         width: width,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              fact.$1,
-                              style: PondOverviewStyle.text(
-                                11,
-                                color: PondOverviewStyle.muted,
-                              ),
+                        child: Text.rich(
+                          TextSpan(
+                            text: '${fact.$2}  ',
+                            style: PondOverviewStyle.text(
+                              10,
+                              color: PondOverviewStyle.muted,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              fact.$2,
-                              style: PondOverviewStyle.text(
-                                12,
-                                weight: FontWeight.w700,
+                            children: [
+                              TextSpan(
+                                text: fact.$3,
+                                style: PondOverviewStyle.text(
+                                  10.5,
+                                  weight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                          key: ValueKey('pond-header-${fact.$1}'),
                         ),
                       ),
                   ],
@@ -395,18 +446,24 @@ class _Metrics extends StatelessWidget {
     required this.growthError,
     required this.onAddCount,
     required this.summaryRefreshing,
+    required this.insights,
   });
   final PondSummary pond;
   final PondCropFeedBreakdown? cropFeed;
   final PondWeightReading? growth;
-  final bool cropFeedLoading, cropFeedError, growthLoading, growthError;
-  final bool summaryRefreshing;
+  final PondInsightsData? insights;
+  final bool cropFeedLoading,
+      cropFeedError,
+      growthLoading,
+      growthError,
+      summaryRefreshing;
   final VoidCallback onAddCount;
 
   @override
   Widget build(BuildContext context) {
-    final totalFeed = cropFeed?.totalKg;
-    final feedDetail = cropFeedError
+    final data = insights;
+    final totalFeed = data?.totalFeedKg ?? cropFeed?.totalKg;
+    final feedDetail = totalFeed == null && cropFeedError
         ? 'Feed total unavailable'
         : cropFeed != null &&
               cropFeed!.carriedInKg > 0 &&
@@ -417,27 +474,35 @@ class _Metrics extends StatelessWidget {
         : cropFeed != null && cropFeed!.transferredOutKg > 0
         ? 'After nursery transfer'
         : null;
-    final useEstimate =
+    final weight = growth?.grams;
+    final modeled =
         growth?.isEstimate ?? pond.doc < PondCountProtocol.requiredFromDoc;
-    final missing = growth?.grams == null;
     final canAddCount =
-        !growthLoading && !growthError && missing && !useEstimate;
-    final weightDetail = summaryRefreshing || cropFeedLoading || growthLoading
+        !growthLoading && !growthError && weight == null && !modeled;
+    final hasBiology =
+        weight != null ||
+        data?.estimatedBiomassKg != null ||
+        data?.estimatedPopulation != null ||
+        data?.fcr != null;
+    final date = hasBiology
+        ? data?.estimateBasisDate ??
+              growth?.calculatedOn ??
+              data?.calculatedAt?.toLocal()
+        : null;
+    final detail = summaryRefreshing || cropFeedLoading || growthLoading
         ? 'Updating cycle summary…'
         : growthError
-        ? 'Weight unavailable'
-        : missing
-        ? (useEstimate ? 'Weight unavailable' : null)
-        : growth?.calculatedOn != null
-        ? 'Weight calculated on ${DateFormat('d MMM yyyy').format(growth!.calculatedOn!)}'
-        : 'Calculation date unavailable';
-    final values = [
-      totalFeed == null
-          ? '—'
-          : NumberFormat('#,##,##0.#', 'en_IN').format(totalFeed),
-      NumberFormat('#,##,##0.#', 'en_IN').format(pond.todayFeedKg),
-      growth?.grams?.toStringAsFixed(2) ?? '—',
-    ];
+        ? 'Estimates unavailable'
+        : !hasBiology
+        ? 'Not enough data for estimates'
+        : date == null
+        ? 'Calculation date unavailable'
+        : 'Estimates as of ${DateFormat('d MMM yyyy').format(date)}';
+    final fcrDetail = data?.fcrFrozen == true
+        ? data?.fcrBasisDate == null
+              ? 'Update count for current FCR'
+              : 'FCR retained from ${DateFormat('d MMM yyyy').format(data!.fcrBasisDate!)} · Update shrimp count'
+        : null;
     return Column(
       key: const ValueKey('pond-overview-metrics'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -446,114 +511,68 @@ class _Metrics extends StatelessWidget {
           'Current cycle',
           style: PondOverviewStyle.text(14, weight: FontWeight.w800),
         ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cellWidth = (constraints.maxWidth - 42) / 3;
-            final large = MediaQuery.textScalerOf(context).scale(12) > 16;
-            final stack =
-                large ||
-                values.any((value) {
-                  final painter = TextPainter(
-                    text: TextSpan(
-                      text: '$value kg',
-                      style: PondOverviewStyle.text(
-                        18,
-                        weight: FontWeight.w800,
-                      ),
-                    ),
-                    textDirection: Directionality.of(context),
-                    textScaler: MediaQuery.textScalerOf(context),
-                  )..layout();
-                  final tooWide = painter.width > cellWidth;
-                  painter.dispose();
-                  return tooWide;
-                });
-            final labels = [
-              stack ? 'Total feed used' : 'Total feed\nused',
-              stack ? 'Today recorded feed' : 'Today recorded\nfeed',
-              useEstimate
-                  ? (stack ? 'Estimated Growth' : 'Estimated\nGrowth')
-                  : (stack ? 'Shrimp weight' : 'Shrimp\nweight'),
-            ];
-            final labelStyle = DefaultTextStyle.of(context).style.merge(
-              PondOverviewStyle.text(11, color: PondOverviewStyle.muted),
-            );
-            double? labelHeight;
-            if (!stack) {
-              var tallest = 0.0;
-              for (final label in labels) {
-                final painter = TextPainter(
-                  text: TextSpan(text: label, style: labelStyle),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                )..layout(maxWidth: cellWidth);
-                if (painter.height > tallest) tallest = painter.height;
-                painter.dispose();
-              }
-              labelHeight = tallest;
-            }
-            final items = [
-              _Metric(
-                widgetKey: const ValueKey('pond-overview-total-feed'),
-                label: labels[0],
-                labelStyle: labelStyle,
-                labelHeight: labelHeight,
-                value: values[0],
-                unit: totalFeed == null ? null : 'kg',
-              ),
-              _Metric(
-                widgetKey: const ValueKey('pond-overview-today-feed'),
-                label: labels[1],
-                labelStyle: labelStyle,
-                labelHeight: labelHeight,
-                value: values[1],
-                unit: 'kg',
-              ),
-              _Metric(
-                widgetKey: const ValueKey('pond-overview-weight'),
-                label: labels[2],
-                labelStyle: labelStyle,
-                labelHeight: labelHeight,
-                value: values[2],
-                unit: growth?.grams == null ? null : 'g',
-              ),
-            ];
-            if (stack) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < items.length; i++) ...[
-                    if (i > 0)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: _Rule(),
-                      ),
-                    items[i],
-                  ],
-                ],
-              );
-            }
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < items.length; i++) ...[
-                    if (i > 0)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10),
-                        child: VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: PondOverviewStyle.line,
-                        ),
-                      ),
-                    Expanded(child: items[i]),
-                  ],
-                ],
-              ),
-            );
-          },
+        const SizedBox(height: 12),
+        _OverviewMetricsGrid(
+          items: [
+            _OverviewMetricData(
+              'total-feed',
+              'Total Feed',
+              totalFeed == null
+                  ? '—'
+                  : NumberFormat('#,##,##0.#', 'en_IN').format(totalFeed),
+              unit: totalFeed == null ? null : 'kg',
+            ),
+            _OverviewMetricData(
+              'today-feed',
+              'Today Feed',
+              NumberFormat('#,##,##0.#', 'en_IN').format(pond.todayFeedKg),
+              unit: 'kg',
+            ),
+            _OverviewMetricData(
+              'fcr',
+              'Est FCR',
+              data?.fcr?.toStringAsFixed(2) ?? '—',
+            ),
+            _OverviewMetricData(
+              'biomass',
+              'Est Biomass',
+              data?.estimatedBiomassKg == null
+                  ? '—'
+                  : NumberFormat(
+                      '#,##,##0.#',
+                      'en_IN',
+                    ).format(data!.estimatedBiomassKg),
+              unit: data?.estimatedBiomassKg == null ? null : 'kg',
+            ),
+            _OverviewMetricData(
+              'weight',
+              'Shrimp Count',
+              weight == null
+                  ? '—'
+                  : NumberFormat.decimalPattern(
+                      'en_IN',
+                    ).format((1000 / weight).round()),
+              unit: weight == null ? null : 'Count',
+              secondary: weight == null
+                  ? null
+                  : '${NumberFormat('0.##').format(weight)}g',
+              emphasis: true,
+            ),
+            _OverviewMetricData(
+              'survival',
+              'Est Survival',
+              data?.estimatedPopulation == null
+                  ? '—'
+                  : NumberFormat.decimalPattern(
+                      'en_IN',
+                    ).format(data!.estimatedPopulation),
+              secondary:
+                  data?.estimatedPopulation == null ||
+                      data?.estimatedSurvivalPercent == null
+                  ? null
+                  : '${data!.estimatedSurvivalPercent!.toStringAsFixed(1)}%',
+            ),
+          ],
         ),
         if (feedDetail != null) ...[
           const SizedBox(height: 8),
@@ -562,10 +581,34 @@ class _Metrics extends StatelessWidget {
             style: PondOverviewStyle.text(11, color: PondOverviewStyle.muted),
           ),
         ],
-        if (weightDetail != null) ...[
-          const SizedBox(height: 8),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              !hasBiology || growthError
+                  ? Icons.info_outline_rounded
+                  : Icons.schedule_rounded,
+              size: 13,
+              color: PondOverviewStyle.muted,
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                detail,
+                key: const ValueKey('pond-overview-estimate-date'),
+                style: PondOverviewStyle.text(
+                  11,
+                  color: PondOverviewStyle.muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (fcrDetail != null) ...[
+          const SizedBox(height: 4),
           Text(
-            weightDetail,
+            fcrDetail,
             style: PondOverviewStyle.text(11, color: PondOverviewStyle.muted),
           ),
         ],
@@ -592,45 +635,293 @@ class _Metrics extends StatelessWidget {
   }
 }
 
+class _OverviewMetricData {
+  const _OverviewMetricData(
+    this.key,
+    this.label,
+    this.value, {
+    this.unit,
+    this.secondary,
+    this.emphasis = false,
+  });
+  final String key, label, value;
+  final String? unit, secondary;
+  final bool emphasis;
+}
+
+abstract final class _CycleMetricColours {
+  static const feedSurface = Color(0xFFEEF3F8);
+  static const stockSurface = Color(0xFFE8F3EF);
+  static const feedBorder = Color(0xFFC2D1DF);
+  static const stockBorder = Color(0xFFBAD6CB);
+  static const ink = Color(0xFF183B40);
+  static const label = Color(0xFF405C60);
+  static const accent = Color(0xFF0A625D);
+}
+
+class _OverviewMetricsGrid extends StatelessWidget {
+  const _OverviewMetricsGrid({required this.items});
+  final List<_OverviewMetricData> items;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      // Shared widths and text slots keep all six outlined tiles aligned.
+      const horizontalPadding = 8.0;
+      final fontSize = box.maxWidth < 310 ? 16.0 : 19.0;
+      final columnWidth = (box.maxWidth - 16) / 3 - horizontalPadding * 2;
+      final labelStyle = PondOverviewStyle.text(
+        11,
+        color: _CycleMetricColours.label,
+        weight: FontWeight.w600,
+        height: 1.4,
+      ).copyWith(letterSpacing: 0);
+      var labelHeight = 0.0;
+      for (var i = 0; i < items.length; i++) {
+        final label = TextPainter(
+          text: TextSpan(text: items[i].label, style: labelStyle),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+        )..layout(maxWidth: columnWidth);
+        if (label.height > labelHeight) labelHeight = label.height;
+        label.dispose();
+      }
+      // Keep the approved three columns for every pond. Long values adapt
+      // inside their own tile; all tiles retain shared label and value slots.
+      final layouts = [
+        for (final item in items)
+          _metricValueLayout(
+            item,
+            fontSize,
+            columnWidth,
+            scaler,
+            Directionality.of(context),
+          ),
+      ];
+      var valueHeight =
+          scaler.scale(fontSize) * 1.3 + scaler.scale(10) * 1.4 + 4;
+      for (final layout in layouts) {
+        if (layout.height > valueHeight) valueHeight = layout.height;
+      }
+      Widget metric(int i) => Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 12,
+        ),
+        child: Column(
+          key: ValueKey('pond-overview-${items[i].key}'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              key: ValueKey('pond-overview-${items[i].key}-label'),
+              height: labelHeight,
+              child: Text(items[i].label, style: labelStyle),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              key: ValueKey('pond-overview-${items[i].key}-value'),
+              height: valueHeight,
+              child: _OverviewMetricValue(layout: layouts[i]),
+            ),
+          ],
+        ),
+      );
+      Widget tile(int i) => DecoratedBox(
+        key: ValueKey('pond-overview-${items[i].key}-tile'),
+        decoration: BoxDecoration(
+          color: i < 3
+              ? _CycleMetricColours.feedSurface
+              : _CycleMetricColours.stockSurface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: i < 3
+                ? _CycleMetricColours.feedBorder
+                : _CycleMetricColours.stockBorder,
+          ),
+        ),
+        child: metric(i),
+      );
+      Widget row(int start) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = start; i < start + 3; i++) ...[
+              if (i > start) const SizedBox(width: 8),
+              Expanded(child: tile(i)),
+            ],
+          ],
+        ),
+      );
+      return Column(children: [row(0), const SizedBox(height: 8), row(3)]);
+    },
+  );
+}
+
+TextSpan _valueSpan(
+  _OverviewMetricData item,
+  double size, {
+  bool includeUnit = true,
+}) => TextSpan(
+  text: item.value,
+  style: PondOverviewStyle.text(
+    size,
+    color: item.emphasis ? _CycleMetricColours.accent : _CycleMetricColours.ink,
+    height: 1.3,
+    weight: FontWeight.w800,
+  ).copyWith(letterSpacing: 0),
+  children: [
+    if (includeUnit && item.unit != null)
+      TextSpan(
+        text: ' ${item.unit}',
+        style: PondOverviewStyle.text(
+          10.5,
+          color: item.emphasis
+              ? _CycleMetricColours.accent
+              : _CycleMetricColours.label,
+          weight: FontWeight.w600,
+        ).copyWith(letterSpacing: 0),
+      ),
+  ],
+);
+
+typedef _MetricValueLayout = ({
+  TextSpan primary,
+  String? support,
+  TextStyle supportStyle,
+  bool scaleDown,
+  double primaryHeight,
+  double height,
+});
+
+final _metricSupportStyle = PondOverviewStyle.text(
+  10,
+  height: 1.4,
+  color: _CycleMetricColours.label,
+).copyWith(letterSpacing: 0);
+
+_MetricValueLayout _metricValueLayout(
+  _OverviewMetricData item,
+  double fontSize,
+  double width,
+  TextScaler scaler,
+  TextDirection direction,
+) {
+  (double, double) measure(InlineSpan span, {double? maxWidth}) {
+    final painter = TextPainter(
+      text: span,
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout(maxWidth: maxWidth ?? double.infinity);
+    final size = (painter.width, painter.height);
+    painter.dispose();
+    return size;
+  }
+
+  final supportStyle = _metricSupportStyle.copyWith(
+    color: item.emphasis
+        ? _CycleMetricColours.accent
+        : _CycleMetricColours.label,
+  );
+  var primary = _valueSpan(item, fontSize);
+  var support = item.secondary;
+  var size = measure(primary);
+  if (size.$1 > width) {
+    // Keep every digit visible. Put units with the supporting value first,
+    // then scale only an oversized number within this tile if necessary.
+    primary = _valueSpan(item, fontSize, includeUnit: false);
+    support = [
+      if (item.unit != null) item.unit!,
+      if (item.secondary != null) item.secondary!,
+    ].join(' | ');
+    if (support.isEmpty) support = null;
+    size = measure(primary);
+  } else if (support != null) {
+    final pair = TextSpan(
+      children: [
+        primary,
+        TextSpan(
+          text: ' | ',
+          style: PondOverviewStyle.text(
+            9,
+            color: _CycleMetricColours.label,
+          ).copyWith(letterSpacing: 0),
+        ),
+        TextSpan(text: support, style: supportStyle),
+      ],
+    );
+    final pairSize = measure(pair);
+    if (pairSize.$1 <= width) {
+      primary = pair;
+      size = pairSize;
+      support = null;
+    }
+  }
+  final supportHeight = support == null
+      ? 0.0
+      : measure(
+              TextSpan(text: support, style: supportStyle),
+              maxWidth: width,
+            ).$2 +
+            3;
+  return (
+    primary: primary,
+    support: support,
+    supportStyle: supportStyle,
+    scaleDown: size.$1 > width,
+    primaryHeight: size.$2,
+    height: size.$2 + supportHeight,
+  );
+}
+
+class _OverviewMetricValue extends StatelessWidget {
+  const _OverviewMetricValue({required this.layout});
+  final _MetricValueLayout layout;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = layout.scaleDown
+        ? SizedBox(
+            width: double.infinity,
+            height: layout.primaryHeight,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topLeft,
+              child: Text.rich(layout.primary, maxLines: 1),
+            ),
+          )
+        : Text.rich(layout.primary);
+    if (layout.support == null) return primary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        primary,
+        const SizedBox(height: 3),
+        Text(layout.support!, style: layout.supportStyle),
+      ],
+    );
+  }
+}
+
 class _Metric extends StatelessWidget {
   const _Metric({
     required this.widgetKey,
     required this.label,
     required this.labelStyle,
     required this.value,
-    this.unit,
-    this.labelHeight,
   });
   final Key widgetKey;
   final String label, value;
   final TextStyle labelStyle;
-  final String? unit;
-  final double? labelHeight;
   @override
   Widget build(BuildContext context) => Column(
     key: widgetKey,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      SizedBox(
-        height: labelHeight,
-        child: Text(label, style: labelStyle),
-      ),
+      Text(label, style: labelStyle),
       const SizedBox(height: 5),
       Text.rich(
-        TextSpan(
-          text: value,
-          children: [
-            if (unit != null)
-              TextSpan(
-                text: ' $unit',
-                style: PondOverviewStyle.text(
-                  11,
-                  color: PondOverviewStyle.muted,
-                  weight: FontWeight.w600,
-                ),
-              ),
-          ],
-        ),
+        TextSpan(text: value),
         style: PondOverviewStyle.text(
           18,
           weight: FontWeight.w800,

@@ -551,7 +551,7 @@ void main() {
         tester
             .widget<InventoryStockView>(find.byType(InventoryStockView))
             .category,
-        'All',
+        'Probiotics',
       );
       expect(
         tester.widget<TextField>(_key('inventory-search')).controller!.text,
@@ -559,14 +559,16 @@ void main() {
       );
       await tester.enterText(_key('inventory-search'), 'pond disinfectant');
       await tester.pumpAndSettle();
-      expect(_key('warehouse-product-chemical'), findsOneWidget);
+      expect(_key('warehouse-product-chemical'), findsNothing);
+      expect(find.text('No products match your search.'), findsOneWidget);
       expect(_key('warehouse-product-probiotic'), findsNothing);
       await tester.enterText(_key('inventory-search'), 'avanti bact');
       await tester.pumpAndSettle();
       expect(find.text('Avanti Bact'), findsOneWidget);
       await tester.tap(_key('inventory-search-clear'));
       await tester.pumpAndSettle();
-      expect(_key('warehouse-product-feed3'), findsOneWidget);
+      expect(_key('warehouse-product-feed3'), findsNothing);
+      expect(_key('warehouse-product-probiotic'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -774,8 +776,8 @@ void main() {
         'Probiotics',
       );
       expect(_key('warehouse-category-section-Probiotics'), findsOneWidget);
-      expect(_key('warehouse-category-section-Feed'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Add a Store Record'));
+      expect(_key('warehouse-category-section-Feed'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Add Probiotics'));
       await tester.pumpAndSettle();
       expect(
         tester

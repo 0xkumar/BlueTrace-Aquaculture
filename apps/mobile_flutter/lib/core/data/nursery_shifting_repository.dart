@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,8 @@ import '../domain/nursery_shift_measurements.dart';
 import 'quick_input_repository.dart';
 import 'session_provider.dart';
 import 'demo_store_transfers.dart';
+import 'demo_nursery_commit.dart';
+import 'seed_repository.dart';
 
 final nurseryShiftingRepositoryProvider = Provider((ref) {
   ref.watch(authUserIdProvider);
@@ -282,6 +285,7 @@ class NurseryShiftingRepository {
     : demo = demo ?? AppConfig.demoMode;
 
   static const demoKey = 'aqualedger.demo.nursery_transfers.v1';
+  static Future<void>? _demoWrites;
 
   final bool demo;
   final SupabaseClient? client;
@@ -454,7 +458,19 @@ class NurseryShiftingRepository {
 
   Future<String> saveShift(NurseryShiftRequest request) async {
     request.validate();
-    if (demo) return _demoSaveShift(request);
+    if (demo) {
+      final previous = _demoWrites;
+      final done = Completer<void>();
+      _demoWrites = done.future;
+      try {
+        if (previous != null) await previous;
+        await DemoNurseryCommit.recover();
+        return await _demoSaveShift(request);
+      } finally {
+        if (identical(_demoWrites, done.future)) _demoWrites = null;
+        done.complete();
+      }
+    }
     try {
       final result = await _db.rpc(
         request.shiftedWeightKg == null
@@ -515,12 +531,11 @@ class NurseryShiftingRepository {
         ponds.any(
           (pond) =>
               pond.farmId == source.farmId &&
-              !pond.closed &&
               pond.name.trim().toLowerCase() ==
                   request.newPondName!.trim().toLowerCase(),
         )) {
       throw const FormatException(
-        'A pond with this name already exists in this farm. Choose a different name.',
+        'A pond with this name already exists in this farm. Select the existing destination pond, or choose a different name.',
       );
     }
     final original =
@@ -553,13 +568,34 @@ class NurseryShiftingRepository {
       );
     }
     final share = request.shiftedPl / original;
+    // Match PostgreSQL positive numeric rounding at six percentage decimals.
+    if (BigInt.from(request.shiftedPl) * BigInt.from(200000000) <
+        BigInt.from(original)) {
+      throw const FormatException('Transfer Quantity is Too small');
+    }
     final prefs = await SharedPreferences.getInstance();
+    final sourceCycle =
+        (prefs.getStringList(QuickInputRepository.cyclesKey) ?? [])
+            .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))
+            .where((row) => row['id'] == currentCrop)
+            .firstOrNull;
+    final opening = sourceCycle ?? source.data;
+    final previousFeed = (opening['previous_feed_kg'] as num?)?.toDouble();
+    final cutoff = opening['previous_feed_through'] as String?;
+    if ((previousFeed ?? 0) > 0 &&
+        cutoff != null &&
+        _day(day).compareTo(cutoff) < 0) {
+      throw const FormatException(
+        'Choose a shifting date on or after the recorded previous feed cutoff',
+      );
+    }
     final feedRows =
         (prefs.getStringList(QuickInputRepository.feedKey) ?? const <String>[])
             .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))
             .where(
               (row) =>
                   row['pond_id'] == source.id &&
+                  (row['crop_id'] == null || row['crop_id'] == currentCrop) &&
                   (row['feed_date'] as String).compareTo(_day(day)) <= 0 &&
                   (row['feed_date'] as String).compareTo(
                         _day(source.stockingDate!),
@@ -577,10 +613,19 @@ class NurseryShiftingRepository {
               0,
     );
     final feedKg =
-        feedRows.fold<double>(
-          0,
-          (sum, row) => sum + ((row['quantity_kg'] as num?)?.toDouble() ?? 0),
-        ) +
+        (previousFeed ?? 0) +
+        feedRows
+            .where(
+              (row) =>
+                  previousFeed == null ||
+                  cutoff == null ||
+                  (row['feed_date'] as String).compareTo(cutoff) > 0,
+            )
+            .fold<double>(
+              0,
+              (sum, row) =>
+                  sum + ((row['quantity_kg'] as num?)?.toDouble() ?? 0),
+            ) +
         incoming.fold<double>(
           0,
           (sum, row) => sum + (row['inherited_feed_kg'] as num? ?? 0),
@@ -652,23 +697,52 @@ class NurseryShiftingRepository {
     if (doc < 0) {
       throw const FormatException('Shifting date is before the source crop.');
     }
+    final priorAllocations = demoStoreTransfers(prefs).where(
+      (row) =>
+          row['source_pond_id'] == source.id &&
+          (row['source_crop_id'] == currentCrop ||
+              row['source_crop_id'] == (currentCrop ?? source.id)) &&
+          (row['shift_date'] as String).compareTo(_day(day)) <= 0,
+    );
+    double carry(String field, double pool, [int places = 2]) =>
+        demoConservedAllocation(
+          pool: pool,
+          originalPl: original,
+          shiftedPl: request.shiftedPl,
+          field: field,
+          places: places,
+          previous: priorAllocations,
+        );
     return NurseryShiftPreview(
       sharePercent: share * 100,
       originalStockedPl: original,
       sourceRemainingBefore: remaining,
       sourceRemainingAfter: remaining - request.shiftedPl,
-      inheritedFeedKg: feedKg * share,
-      inheritedFeedCostRupees: feedCost * share,
-      inheritedPlCostRupees:
-          ((source.data['total_pl_price_rupees'] as num?)?.toDouble() ?? 0) *
-          share,
-      inheritedTransportCostRupees:
-          ((source.data['transportation_other_expenses_rupees'] as num?)
-                  ?.toDouble() ??
-              0) *
-          share,
-      inheritedApplicationCostRupees: treatmentCost * share,
-      inheritedOtherCostRupees: otherCost * share,
+      inheritedFeedKg: carry('inherited_feed_kg', feedKg, 3),
+      inheritedFeedCostRupees: carry('feed_cost_rupees', feedCost),
+      inheritedPlCostRupees: carry(
+        'pl_cost_rupees',
+        ((opening['total_pl_price_rupees'] as num?)?.toDouble() ?? 0) +
+            incoming.fold<double>(
+              0,
+              (sum, row) => sum + (row['pl_cost_rupees'] as num? ?? 0),
+            ),
+      ),
+      inheritedTransportCostRupees: carry(
+        'transport_cost_rupees',
+        ((opening['transportation_other_expenses_rupees'] as num?)
+                    ?.toDouble() ??
+                0) +
+            incoming.fold<double>(
+              0,
+              (sum, row) => sum + (row['transport_cost_rupees'] as num? ?? 0),
+            ),
+      ),
+      inheritedApplicationCostRupees: carry(
+        'application_cost_rupees',
+        treatmentCost,
+      ),
+      inheritedOtherCostRupees: carry('other_cost_rupees', otherCost),
       docOnShiftDate: doc,
       docNextDay: doc + 1,
       destinationNeedsClose: destination?.active ?? false,
@@ -713,8 +787,9 @@ class NurseryShiftingRepository {
         : ponds
               .where((row) => row['id'] == request.destinationPondId)
               .firstOrNull;
-    final destinationId = request.requestId;
+    final destinationId = priorPond?['id'] as String? ?? request.requestId;
     final destination = <String, dynamic>{
+      ...?priorPond,
       'id': destinationId,
       'farm_id': source['farm_id'],
       'name': request.createsNewPond
@@ -723,7 +798,14 @@ class NurseryShiftingRepository {
       'species': source['species'] ?? 'VANNAMEI',
       'status': 'ACTIVE',
       'stocking_date': _day(request.shiftDate),
-      'current_crop_id': destinationId,
+      'current_crop_id': request.requestId,
+      'closed_at': null,
+      'superseded_by_pond_id': null,
+      'previous_feed_kg': null,
+      'previous_feed_through': null,
+      'total_pl_price_rupees': 0.0,
+      'transportation_other_expenses_rupees': 0.0,
+      'store_pl_repriced': false,
       'culture_origin_date':
           source['culture_origin_date'] ?? source['stocking_date'],
       'nursery_effective_date': _day(request.shiftDate),
@@ -754,11 +836,38 @@ class NurseryShiftingRepository {
       'batch_month': source['batch_month'],
       'crop_name': source['crop_name'],
     };
-    if (priorPond != null) {
-      priorPond['status'] = 'CLOSED';
-      priorPond['superseded_by_pond_id'] = destinationId;
+    final cycles = (prefs.getStringList(QuickInputRepository.cyclesKey) ?? [])
+        .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))
+        .toList();
+    // Preserve legacy crops before the physical pond's current summary changes.
+    for (final pond in [source, ?priorPond]) {
+      if (pond['stocking_date'] != null &&
+          !cycles.any(
+            (cycle) =>
+                cycle['pond_id'] == pond['id'] &&
+                cycle['stocking_date'] == pond['stocking_date'],
+          )) {
+        cycles.add({
+          ...pond,
+          'id': pond['current_crop_id'] ?? pond['id'],
+          'pond_id': pond['id'],
+          'total_seed':
+              (pond['purchased_pl'] as num? ?? 0) +
+              (pond['bonus_pl'] as num? ?? 0),
+        });
+      }
     }
-    ponds.add(destination);
+    cycles.add({
+      ...destination,
+      'id': request.requestId,
+      'pond_id': destinationId,
+      'total_seed': request.shiftedPl,
+    });
+    if (priorPond == null) {
+      ponds.add(destination);
+    } else {
+      ponds[ponds.indexOf(priorPond)] = destination;
+    }
     // Save the linked event before showing a success state. SharedPreferences
     // is demo-only; the live implementation commits the entire shift in SQL.
     rows.add({
@@ -767,7 +876,7 @@ class NurseryShiftingRepository {
       'destination_pond_id': destinationId,
       'requested_destination_pond_id': request.destinationPondId,
       'source_crop_id': source['current_crop_id'] ?? source['id'],
-      'destination_crop_id': destinationId,
+      'destination_crop_id': request.requestId,
       'shift_date': _day(request.shiftDate),
       'pl_shifted': request.shiftedPl,
       'shifted_weight_kg': request.shiftedWeightKg,
@@ -775,6 +884,7 @@ class NurseryShiftingRepository {
       'shrimp_size_unit': request.shrimpSizeUnit,
       'cost_carried_rupees': preview.inheritedTotalCostRupees,
       'source_original_stocked_pl': preview.originalStockedPl,
+      'integrity_version': 2,
       'source_remaining_pl_before': preview.sourceRemainingBefore,
       'share_percent': preview.sharePercent,
       'inherited_feed_kg': preview.inheritedFeedKg,
@@ -787,23 +897,32 @@ class NurseryShiftingRepository {
           source['culture_origin_date'] ?? source['stocking_date'],
       'created_at': DateTime.now().toUtc().toIso8601String(),
     });
-    if (!await prefs.setStringList(demoKey, rows.map(jsonEncode).toList())) {
-      throw const FormatException(
-        'Could not save the transfer on this device.',
-      );
-    }
-    if (!await prefs.setStringList(
-      QuickInputRepository.pondsKey,
-      ponds.map(jsonEncode).toList(),
-    )) {
-      throw const FormatException(
-        'Could not create the destination pond on this device.',
-      );
-    }
+    final stockings = (prefs.getStringList(SeedRepository.stockKey) ?? [])
+        .toList();
+    stockings.add(
+      jsonEncode({
+        'id': request.requestId,
+        'pond_id': destinationId,
+        'crop_id': request.requestId,
+        'stocking_date': _day(request.shiftDate),
+        'source_kind': 'TRANSFER',
+        'source_transfer_id': request.requestId,
+        'supplier_name': 'Transferred from ${source['name']}',
+        'purchased_pl': request.shiftedPl,
+        'bonus_pl': 0,
+      }),
+    );
+    await DemoNurseryCommit.save({
+      demoKey: rows.map(jsonEncode).toList(),
+      QuickInputRepository.pondsKey: ponds.map(jsonEncode).toList(),
+      QuickInputRepository.cyclesKey: cycles.map(jsonEncode).toList(),
+      SeedRepository.stockKey: stockings,
+    });
     return destinationId;
   }
 
   Future<List<Map<String, dynamic>>> _demoRows() async {
+    await DemoNurseryCommit.recover();
     final prefs = await SharedPreferences.getInstance();
     return (prefs.getStringList(demoKey) ?? const <String>[])
         .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))

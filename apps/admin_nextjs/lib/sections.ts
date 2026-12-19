@@ -1,7 +1,6 @@
 export type Section={slug:string;label:string;group:'Platform'|'Master data'|'Marketplace'|'Operations'|'Governance';icon:string;description:string;columns:string[];rowKey:keyof typeof import('./demo-data').rows|null};
 export const sections:Section[]=[
  {slug:'expert-questions',label:'Ask Expert',group:'Operations',icon:'bell',description:'Community questions and replies.',columns:[],rowKey:null},
- {slug:'events-safety',label:'Events & Safety',group:'Master data',icon:'rules',description:'Publish event checklists with approved Do’s and Don’ts.',columns:[],rowKey:null},
  {slug:'technicians',label:'Technicians',group:'Governance',icon:'users',description:'Grant access to the questions and answers workspace.',columns:[],rowKey:null},
  {slug:'buyer-requests',label:'Buyer applications',group:'Marketplace',icon:'audit',description:'Approve buyers before they receive private harvest invitations.',columns:[],rowKey:null},
  {slug:'harvest-desk',label:'Harvest desk',group:'Operations',icon:'handshake',description:'Private buyer conversations, quotes and harvest confirmations.',columns:[],rowKey:null},

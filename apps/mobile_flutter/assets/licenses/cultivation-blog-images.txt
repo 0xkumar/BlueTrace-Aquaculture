@@ -1,0 +1,26 @@
+Cultivation Blogs image provenance — 14 December 2026
+
+blog-white-spot.png, blog-vibrio.png and blog-ehp.png were generated with the
+built-in OpenAI image generation tool from the approved BlueTrace design
+preview. They are illustrative assets, not clinical diagnostic photographs.
+The original user attachments were visible as design references but were not
+available as local files; the approved preview was used as the edit reference.
+
+Reference preview: exec-da140fb4-ad43-4945-8c65-20fcace73a1d.png
+
+Shared prompt: Create one standalone landscape photo asset by extracting and
+reconstructing only the photo subject from the supplied UI mockup. Preserve its
+appearance at higher resolution, with a safe centered square-thumbnail crop.
+No UI, text, labels, arrows, frames, logos, collage or diagnostic annotations.
+
+Subjects:
+- White spot: isolated transparent shrimp shell with round white spots on an
+  out-of-focus olive-green/grey background, matching the article cover.
+- Vibrio: brown-speckled shrimp head and upper body held between fingertips,
+  with a pale grey/green out-of-focus background.
+- EHP: two translucent shrimp of different sizes on a palm, matching the card.
+
+Existing pond-detail-hero.webp is reused for the two general cultivation guides.
+
+Article text is an original BlueTrace summary of the references linked in each
+article. The reference organisations are not presented as the article authors.

@@ -6,8 +6,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_config.dart';
 import '../domain/pond_cycle_identity.dart';
+import '../domain/crop_feed_accounting.dart';
+import 'demo_store_transfers.dart';
 import 'quick_input_repository.dart';
 import 'session_provider.dart';
+import 'demo_nursery_commit.dart';
 
 class PondCycle {
   PondCycle.fromRow(Map<String, dynamic> row)
@@ -145,6 +148,7 @@ class PondOverviewRepository {
   Future<List<PondCycle>> cycles(String pondId) async {
     final List<Map<String, dynamic>> rows;
     if (demo) {
+      await DemoNurseryCommit.recover();
       final prefs = await SharedPreferences.getInstance();
       final saved = (prefs.getStringList(QuickInputRepository.cyclesKey) ?? [])
           .map((raw) => jsonDecode(raw) as Map<String, dynamic>)
@@ -272,6 +276,8 @@ class PondOverviewRepository {
           .where(
             (row) =>
                 row['source_pond_id'] == pondId &&
+                (row['source_crop_id'] == null ||
+                    row['source_crop_id'] == demoCropId(pond!)) &&
                 (row['shift_date'] as String).compareTo(start) >= 0,
           )
           .fold<int>(0, (sum, row) => sum + (row['pl_shifted'] as num).toInt());
@@ -280,7 +286,10 @@ class PondOverviewRepository {
         .from('pond_crop_cycles')
         .select('id')
         .eq('pond_id', pondId)
+        .order('closed_at', ascending: false, nullsFirst: true)
         .order('stocking_date', ascending: false)
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
         .limit(1)
         .maybeSingle();
     if (crop == null) return 0;
@@ -302,97 +311,69 @@ class PondOverviewRepository {
   Future<PondCropFeedBreakdown?> cropFeedBreakdown(String pondId) async {
     if (demo) return _demoCropFeedBreakdown(pondId);
 
-    final pond = await _db
-        .from('ponds')
-        .select('stocking_date')
-        .eq('id', pondId)
-        .maybeSingle();
-    final start = pond?['stocking_date'] as String?;
-    if (start == null) return null;
-
-    final crop = await _db
-        .from('pond_crop_cycles')
-        .select('id')
-        .eq('pond_id', pondId)
-        .order('stocking_date', ascending: false)
-        .limit(1)
-        .maybeSingle();
-    final cropId = crop?['id'] as String?;
-    if (cropId == null) {
-      throw const FormatException('The pond crop could not be found.');
-    }
-
-    final feedRows = await _allRows(
-      (startRow, endRow) => _db
-          .from('pond_feed_entries')
-          .select('quantity_kg')
-          .eq('pond_id', pondId)
-          .gte('feed_date', start)
-          .order('feed_date')
-          .order('session_number')
-          .range(startRow, endRow),
+    final raw = await _db.rpc(
+      'get_pond_crop_feed_breakdown',
+      params: {'p_pond': pondId},
     );
-    final transferRows = await _allRows(
-      (startRow, endRow) => _db
-          .from('pond_nursery_transfers')
-          .select(
-            'source_pond_id,source_crop_id,destination_pond_id,destination_crop_id,inherited_feed_kg',
-          )
-          .or('source_pond_id.eq.$pondId,destination_pond_id.eq.$pondId')
-          .order('shift_date')
-          .order('id')
-          .range(startRow, endRow),
-    );
-    final actual = feedRows.fold<double>(
-      0,
-      (sum, row) => sum + (row['quantity_kg'] as num).toDouble(),
-    );
-    var carriedIn = 0.0;
-    var transferredOut = 0.0;
-    for (final row in transferRows) {
-      final amount = (row['inherited_feed_kg'] as num).toDouble();
-      if (row['destination_crop_id'] == cropId) carriedIn += amount;
-      if (row['source_crop_id'] == cropId) transferredOut += amount;
-    }
+    if (raw == null) return null;
+    final row = Map<String, dynamic>.from(raw as Map);
     return PondCropFeedBreakdown(
-      actualFeedKg: actual,
-      carriedInKg: carriedIn,
-      transferredOutKg: transferredOut,
+      actualFeedKg: (row['actual_feed_kg'] as num).toDouble(),
+      carriedInKg: (row['carried_in_kg'] as num).toDouble(),
+      transferredOutKg: (row['transferred_out_kg'] as num).toDouble(),
     );
   }
 
   Future<PondCropFeedBreakdown?> _demoCropFeedBreakdown(String pondId) async {
     final prefs = await SharedPreferences.getInstance();
-    final ponds =
-        prefs.getStringList(QuickInputRepository.pondsKey) ?? const [];
-    String? start;
-    for (final raw in ponds) {
-      final pond = jsonDecode(raw) as Map<String, dynamic>;
-      if (pond['id'] == pondId) {
-        start = pond['stocking_date'] as String?;
-        break;
+    await DemoNurseryCommit.recover();
+    final pond =
+        (prefs.getStringList(QuickInputRepository.pondsKey) ?? const <String>[])
+            .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))
+            .where((row) => row['id'] == pondId)
+            .firstOrNull;
+    if (pond == null || pond['stocking_date'] == null) return null;
+    final today = DateTime.now();
+    final actual = cropFeedTotal(
+      through: today,
+      openingKg: (pond['previous_feed_kg'] as num?)?.toDouble(),
+      openingThrough: DateTime.tryParse(
+        pond['previous_feed_through'] as String? ?? '',
+      ),
+      daily:
+          (prefs.getStringList(QuickInputRepository.feedKey) ??
+                  const <String>[])
+              .map((raw) => Map<String, dynamic>.from(jsonDecode(raw) as Map))
+              .where((row) => recordBelongsToCrop(row, pond, 'feed_date'))
+              .map(
+                (row) => (
+                  date: DateTime.parse(row['feed_date'] as String),
+                  kg: (row['quantity_kg'] as num).toDouble(),
+                ),
+              ),
+      movements: const [],
+    );
+    var carriedIn = 0.0, transferredOut = 0.0;
+    final cropId = demoCropId(pond);
+    for (final row in demoStoreTransfers(prefs)) {
+      final date = DateTime.parse(row['shift_date'] as String);
+      if (date.isAfter(DateTime(today.year, today.month, today.day)) ||
+          (row['shift_date'] as String).compareTo(
+                pond['stocking_date'] as String,
+              ) <
+              0) {
+        continue;
       }
-    }
-    if (start == null) return null;
-    var actual = 0.0;
-    for (final raw
-        in prefs.getStringList(QuickInputRepository.feedKey) ??
-            const <String>[]) {
-      final row = jsonDecode(raw) as Map<String, dynamic>;
-      if (row['pond_id'] == pondId &&
-          (row['feed_date'] as String).compareTo(start) >= 0) {
-        actual += (row['quantity_kg'] as num).toDouble();
-      }
-    }
-    var carriedIn = 0.0;
-    var transferredOut = 0.0;
-    for (final raw in prefs.getStringList(_demoTransfersKey) ?? const []) {
-      final row = jsonDecode(raw) as Map<String, dynamic>;
-      final shiftDate = row['shift_date'] as String?;
-      if (shiftDate == null || shiftDate.compareTo(start) < 0) continue;
       final amount = (row['inherited_feed_kg'] as num?)?.toDouble() ?? 0;
-      if (row['destination_pond_id'] == pondId) carriedIn += amount;
-      if (row['source_pond_id'] == pondId) transferredOut += amount;
+      if (row['destination_crop_id'] == cropId ||
+          row['destination_crop_id'] == null &&
+              row['destination_pond_id'] == pondId) {
+        carriedIn += amount;
+      }
+      if (row['source_crop_id'] == cropId ||
+          row['source_crop_id'] == null && row['source_pond_id'] == pondId) {
+        transferredOut += amount;
+      }
     }
     return PondCropFeedBreakdown(
       actualFeedKg: actual,

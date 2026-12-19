@@ -54,7 +54,10 @@ extension PondRecordRepository on InventoryRepository {
       }
       rows = rows.where((row) {
         if (row['pond_id'] != pond.id) return false;
-        if (feed) return row['feed_date'] == seedDate(date!);
+        if (feed) {
+          return recordBelongsToCrop(row, pond.data, 'feed_date') &&
+              row['feed_date'] == seedDate(date!);
+        }
         if (pond.supportsPreparation) {
           final sessions = PondPreparationRepository.readRows(
             prefs,
@@ -103,6 +106,13 @@ extension PondRecordRepository on InventoryRepository {
             'id,feed_date,session_number,session_label,feed_product_id,inventory_product_id,quantity_kg,created_at,updated_at,feed_products(brand,product_name,stage)',
           )
           .eq('pond_id', pond.id)
+          .eq(
+            'crop_id',
+            await QuickInputRepository(
+              demo: false,
+              client: client,
+            ).currentFeedCropId(pond.id),
+          )
           .eq('feed_date', seedDate(date!))
           .order('session_number');
     } else {
@@ -163,7 +173,7 @@ extension PondRecordRepository on InventoryRepository {
               .map((raw) => Map<String, dynamic>.from(jsonDecode(raw)))
               .where(
                 (row) =>
-                    row['pond_id'] == pond.id &&
+                    recordBelongsToCrop(row, pond.data, 'feed_date') &&
                     (row['feed_date'] as String).compareTo(
                           seedDate(pond.firstRecordDate!),
                         ) >=
@@ -185,6 +195,13 @@ extension PondRecordRepository on InventoryRepository {
           .from('pond_feed_entries')
           .select('feed_date')
           .eq('pond_id', pond.id)
+          .eq(
+            'crop_id',
+            await QuickInputRepository(
+              demo: false,
+              client: client,
+            ).currentFeedCropId(pond.id),
+          )
           .gte('feed_date', seedDate(pond.firstRecordDate!))
           .order('feed_date', ascending: false)
           .order('session_number', ascending: false)
@@ -339,6 +356,7 @@ extension PondRecordRepository on InventoryRepository {
                         old['application_date']?.toString().substring(0, 10))
               as String;
       if (old['pond_id'] != pond.id ||
+          (feed && !recordBelongsToCrop(old, pond.data, 'feed_date')) ||
           oldDate != seedDate(deleting.date) ||
           oldDate.compareTo(
                 seedDate(pond.recordFirstDate(preparation: !feed)!),
@@ -368,13 +386,15 @@ extension PondRecordRepository on InventoryRepository {
         throw const FormatException('Duplicate entry. Reload this date.');
       }
       final old = rows.where((row) => row['id'] == entry.id).firstOrNull;
-      if (old != null && old['pond_id'] != pond.id) {
+      if (old != null &&
+          (old['pond_id'] != pond.id ||
+              feed && !recordBelongsToCrop(old, pond.data, 'feed_date'))) {
         throw const FormatException('This entry belongs to another pond.');
       }
       if (feed &&
           rows.any(
             (row) =>
-                row['pond_id'] == pond.id &&
+                recordBelongsToCrop(row, pond.data, 'feed_date') &&
                 row['feed_date'] == seedDate(entry.date) &&
                 row['session_number'] == entry.session &&
                 row['id'] != entry.id,
@@ -440,6 +460,7 @@ extension PondRecordRepository on InventoryRepository {
       if (feed) {
         final feedItem = item;
         row.addAll({
+          'crop_id': demoCropId(pond.data),
           'feed_date': seedDate(entry.date),
           'session_number': entry.session,
           'session_label': entry.sessionLabel ?? 'Feed ${entry.session}',
@@ -497,11 +518,12 @@ extension PondRecordRepository on InventoryRepository {
         (u) =>
             u['pond_id'] == pond.id &&
             u['source'] == 'Feed' &&
+            (u['crop_id'] == null || u['crop_id'] == demoCropId(pond.data)) &&
             affected.contains(u['activity_date']),
       )) {
-        if (u['key'] == 'feed:${pond.id}:${u['activity_date']}') {
-          u['key'] = 'feed:${pond.id}:${u['activity_date']}:${u['product_id']}';
-        }
+        u['crop_id'] ??= demoCropId(pond.data);
+        u['key'] =
+            'feed:${pond.id}:${u['crop_id']}:${u['activity_date']}:${u['product_id']}';
       }
     }
     final targets = <String, Map<String, dynamic>>{};
@@ -509,7 +531,7 @@ extension PondRecordRepository on InventoryRepository {
         ? rows
               .where(
                 (row) =>
-                    row['pond_id'] == pond.id &&
+                    recordBelongsToCrop(row, pond.data, 'feed_date') &&
                     affected.contains(row['feed_date']),
               )
               .toList()
@@ -519,7 +541,7 @@ extension PondRecordRepository on InventoryRepository {
     )) {
       final date = row[feed ? 'feed_date' : 'treatment_date'];
       final sourceKey = feed
-          ? 'feed:${pond.id}:$date:${row['inventory_product_id']}'
+          ? 'feed:${pond.id}:${demoCropId(pond.data)}:$date:${row['inventory_product_id']}'
           : 'treatment:${row['id']}';
       final target = targets.putIfAbsent(
         sourceKey,
@@ -549,6 +571,8 @@ extension PondRecordRepository on InventoryRepository {
               u['pond_id'] == pond.id &&
               (feed
                   ? u['source'] == 'Feed' &&
+                        (u['crop_id'] == null ||
+                            u['crop_id'] == demoCropId(pond.data)) &&
                         affected.contains(u['activity_date'])
                   : ids.any((id) => u['key'] == 'treatment:$id')),
         )

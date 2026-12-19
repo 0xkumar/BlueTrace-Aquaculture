@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:aqualedger_mobile/app/theme.dart';
 import 'package:aqualedger_mobile/core/data/community_repository.dart';
-import 'package:aqualedger_mobile/core/data/expert_repository.dart';
+import 'package:aqualedger_mobile/core/data/community_topics.dart';
 import 'package:aqualedger_mobile/core/widgets/page_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,14 +19,6 @@ const supportOwnQuestion = 'Preparing the pond for the next crop';
 const supportLongQuestion =
     'What information should I record about feeding tray observations after '
     'rain when the shrimp in several ponds are at different stages of growth?';
-
-const supportChecklist = SafetyEvent({
-  'id': 'daily-water-checklist',
-  'title': 'Daily water observation checklist',
-  'summary': 'Morning measurements and written pond observations.',
-  'dos': ['Record the date and time of each observation.'],
-  'donts': ['Do not mix records from different ponds.'],
-});
 
 Future<void> seedSupportDiscussions({
   bool longContent = false,
@@ -48,7 +40,7 @@ Future<void> seedSupportDiscussions({
     (message) async => <Object?>[null],
   );
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setString(ExpertRepository.accountKey, supportFarmerId);
+  await prefs.setString(communityAccountKey, supportFarmerId);
   await prefs.setString('community.name.$supportFarmerId', 'Ravi Kumar');
   await prefs.setString(
     'aqualedger.demo.role.${supportFarmerId.substring(1)}.v1',
@@ -159,7 +151,6 @@ Widget supportTestApp({
       communityRepositoryProvider.overrideWith(
         (ref) => CommunityRepository(demo: true),
       ),
-      safetyEventsProvider.overrideWith((ref) async => [supportChecklist]),
     ],
     child: wrap == null ? app : wrap(app),
   );

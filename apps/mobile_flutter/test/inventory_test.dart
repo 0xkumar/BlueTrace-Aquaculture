@@ -1021,7 +1021,7 @@ void main() {
         initialCategory: 'Probiotics',
       ),
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Add a Store Record'));
+    await tester.tap(find.byKey(const ValueKey('warehouse-add-record')));
     await tester.pumpAndSettle();
     await chooseStoreCategory(tester, 'Probiotics');
     await tester.enterText(
@@ -1111,9 +1111,7 @@ void main() {
             initialCategory: category,
           ),
         );
-        await tester.tap(
-          find.widgetWithText(FilledButton, 'Add a Store Record'),
-        );
+        await tester.tap(find.byKey(const ValueKey('warehouse-add-record')));
         await tester.pumpAndSettle();
         expect(find.text('Add a Store Record'), findsOneWidget);
         expect(find.text('Add To Store'), findsOneWidget);

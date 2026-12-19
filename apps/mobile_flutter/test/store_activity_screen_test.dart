@@ -94,6 +94,15 @@ void main() {
             ),
           ),
         );
+      if (family == 'Noto Sans') {
+        font.addFont(
+          Future.value(
+            ByteData.sublistView(
+              await File('assets/fonts/NotoSans-Bold.ttf').readAsBytes(),
+            ),
+          ),
+        );
+      }
       await font.load();
     }
     final icons = FontLoader('MaterialIcons')
@@ -150,7 +159,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Friday, 27 November 2026'), findsOneWidget);
       expect(find.text('Thursday, 26 November 2026'), findsOneWidget);
-      expect(find.text('Activity'), findsNWidgets(2));
+      expect(find.text('Store Activity'), findsOneWidget);
+      expect(find.text('Activity'), findsOneWidget);
       expect(find.text('Product'), findsOneWidget);
       expect(find.text('Time'), findsNothing);
       expect(find.text('User name'), findsOneWidget);
@@ -274,7 +284,8 @@ void main() {
             format: ui.ImageByteFormat.png,
           );
           final directory = Directory(
-            '../../preview/store-activity-implemented',
+            Platform.environment['BLUETRACE_STORE_ACTIVITY_CAPTURE_DIR'] ??
+                '../../preview/store-activity-implemented',
           )..createSync(recursive: true);
           await File(
             '${directory.path}/activity-${width.toInt()}.png',

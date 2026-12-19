@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:aqualedger_mobile/core/data/community_repository.dart';
-import 'package:aqualedger_mobile/core/data/expert_repository.dart';
+import 'package:aqualedger_mobile/core/data/community_topics.dart';
 import 'package:aqualedger_mobile/features/support/community_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> account(String id, String name) async {
   final p = await SharedPreferences.getInstance();
-  await p.setString(ExpertRepository.accountKey, id);
+  await p.setString(communityAccountKey, id);
   await p.setString('community.name.$id', name);
 }
 

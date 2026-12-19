@@ -152,7 +152,7 @@ void main() {
         expect(find.text('View history'), findsOneWidget);
       }
       if (name == 'estimated-growth') {
-        expect(fixtures.overviewText('Estimated Growth'), findsOneWidget);
+        expect(fixtures.overviewText('Shrimp Count'), findsOneWidget);
         expect(find.text('4.62 g'), findsOneWidget);
       }
       if (name == 'menu') {

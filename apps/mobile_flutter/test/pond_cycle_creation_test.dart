@@ -261,7 +261,7 @@ void main() {
     ) async {
       final router = await pumpFlow(tester, '/farmer/add-pond');
       expect(find.text('Blue Farm'), findsOneWidget);
-      expect(find.byType(TextField), findsNWidgets(3));
+      expect(find.byType(TextField), findsNWidgets(4));
       expect(find.text('Total seed'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('create-pond')));
       await tester.pumpAndSettle();
@@ -343,7 +343,7 @@ void main() {
       'aqualedger.demo.farm.v1': 'Blue Farm',
     });
     await pumpFlow(tester, '/farmer/ponds-ready');
-    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-2')));
+    await tester.tap(find.byKey(const ValueKey('pond-primary-tab-0')));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Start Cycle'),

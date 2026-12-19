@@ -192,6 +192,15 @@ class _PearlLineCard extends StatelessWidget {
 
   Widget _event(BuildContext context) {
     final event = snapshot.moultingEvent;
+    final day = switch (event.daysLeft) {
+      0 => 'Today',
+      1 => 'Tomorrow',
+      _ => '${event.daysLeft} days left',
+    };
+    final verb = switch (event.kind) {
+      MoultingEventKind.ashtami || MoultingEventKind.navami => 'Starts',
+      MoultingEventKind.pournami || MoultingEventKind.amavasya => 'Occurs',
+    };
     final detail = Text.rich(
       TextSpan(
         children: [
@@ -200,30 +209,59 @@ class _PearlLineCard extends StatelessWidget {
             style: const TextStyle(
               fontFamily: 'Noto Sans Telugu',
               fontWeight: FontWeight.w700,
-              fontSize: 12.5,
+              fontSize: 16,
               color: AquaColors.brand,
             ),
           ),
-          TextSpan(text: ' on ${DateFormat('d MMM').format(event.at)}'),
+          TextSpan(
+            text: ' on ${DateFormat('d MMM').format(event.at)}',
+            style: _moonText.copyWith(fontSize: 10, color: AquaColors.muted),
+          ),
         ],
       ),
       key: const ValueKey('moon-moulting-date'),
-      style: _moonText.copyWith(
-        fontSize: 12,
-        height: 1.7,
-        color: AquaColors.muted,
-      ),
+      style: _moonText.copyWith(fontSize: 12, height: 1.7),
     );
-    final count = Text(
-      event.daysLeft == 0
-          ? 'Today'
-          : '${event.daysLeft} ${event.daysLeft == 1 ? 'day' : 'days'} left',
-      style: _moonText.copyWith(
-        fontSize: 13,
-        height: 1.5,
-        color: AquaColors.brand,
-        fontWeight: FontWeight.w800,
-      ),
+    final when = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          day,
+          key: const ValueKey('moon-event-day'),
+          style: _moonText.copyWith(
+            fontSize: 13,
+            height: 1.5,
+            color: AquaColors.brand,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$verb at ',
+                style: _moonText.copyWith(
+                  fontSize: 6.5,
+                  color: AquaColors.muted,
+                ),
+              ),
+              TextSpan(
+                text: DateFormat(
+                  'h:mm a',
+                ).format(event.at).replaceAll(' ', '\u00a0'),
+                style: _moonText.copyWith(
+                  color: AquaColors.brand,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          key: const ValueKey('moon-event-time'),
+          style: _moonText.copyWith(fontSize: 10.5, height: 1.5),
+        ),
+      ],
     );
     final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return KeyedSubtree(
@@ -231,13 +269,14 @@ class _PearlLineCard extends StatelessWidget {
       child: large
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [detail, const SizedBox(height: 6), count],
+              children: [detail, const SizedBox(height: 8), when],
             )
           : Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: detail),
                 const SizedBox(width: 12),
-                count,
+                when,
               ],
             ),
     );
@@ -252,16 +291,16 @@ class _PearlLineCard extends StatelessWidget {
       border: Border.all(color: AquaColors.line),
     ),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 17, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _header(context),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           _TithiRail(snapshot: snapshot),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           const Divider(height: 1, thickness: 1),
-          const SizedBox(height: 11),
+          const SizedBox(height: 8),
           _event(context),
         ],
       ),

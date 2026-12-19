@@ -1,3 +1,4 @@
+import '../../core/data/farm_workspace.dart';
 import '../../core/widgets/session_draft.dart';
 import '../../core/widgets/aqua_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ String money(num value) => NumberFormat.currency(
 void refreshSeed(WidgetRef ref, {String? pondId}) {
   ref.read(storeConsumptionRevisionProvider.notifier).changed();
   ref.invalidate(seedPurchasesProvider);
+  ref.invalidate(farmSeedPurchasesProvider);
   ref.invalidate(seedAgreementsProvider);
   ref.invalidate(pondsProvider);
   if (pondId != null) {
@@ -51,7 +53,9 @@ class SeedPurchasesScreen extends ConsumerWidget {
         : 'From hatchery to pond',
     actions: [
       IconButton(
-        onPressed: () => ref.invalidate(seedPurchasesProvider),
+        onPressed: () => ref.invalidate(
+          (hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider),
+        ),
         icon: const Icon(Icons.refresh),
         tooltip: 'Refresh purchases',
       ),
@@ -61,8 +65,12 @@ class SeedPurchasesScreen extends ConsumerWidget {
         : null,
     child: RefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(seedPurchasesProvider);
-        await ref.read(seedPurchasesProvider.future);
+        ref.invalidate(
+          (hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider),
+        );
+        await ref.read(
+          (hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider).future,
+        );
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -83,7 +91,9 @@ class SeedPurchasesScreen extends ConsumerWidget {
             const SizedBox(height: 18),
           ],
           ref
-              .watch(seedPurchasesProvider)
+              .watch(
+                (hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider),
+              )
               .when(
                 data: (rows) => Column(
                   children: [
@@ -142,7 +152,11 @@ class SeedPurchasesScreen extends ConsumerWidget {
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => _SeedError(
                   '$e',
-                  () => ref.invalidate(seedPurchasesProvider),
+                  () => ref.invalidate(
+                    (hatchery
+                        ? seedPurchasesProvider
+                        : farmSeedPurchasesProvider),
+                  ),
                 ),
               ),
         ],
@@ -396,9 +410,11 @@ class _NewSeedPurchaseScreenState extends ConsumerState<NewSeedPurchaseScreen>
 
   @override
   Widget build(BuildContext context) {
-    final farms = ref.watch(seedFarmsProvider);
+    final farms = ref.watch(currentFarmChoicesProvider);
     final hatcheries = ref.watch(hatcheriesProvider);
-    final choices = farms.asData?.value ?? <FarmChoice>[];
+    final choices = (farms.asData?.value ?? <FarmChoice>[])
+        .where((farm) => farm.isOwner)
+        .toList();
     if (farm == null && choices.length == 1) farm = choices.single;
     if (hatchery == null && widget.hatcheryId != null) {
       final preselected = hatcheries.asData?.value
@@ -639,7 +655,9 @@ class _SeedPurchaseDetailScreenState
     eyebrow: 'Purchase & pond traceability',
     actions: [
       IconButton(
-        onPressed: () => ref.invalidate(seedPurchasesProvider),
+        onPressed: () => ref.invalidate(
+          (widget.hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider),
+        ),
         icon: const Icon(Icons.refresh),
         tooltip: 'Refresh purchase',
       ),
@@ -648,11 +666,19 @@ class _SeedPurchaseDetailScreenState
         ? const RoleNav(role: 'hatchery', index: 2)
         : null,
     child: ref
-        .watch(seedPurchasesProvider)
+        .watch(
+          (widget.hatchery ? seedPurchasesProvider : farmSeedPurchasesProvider),
+        )
         .when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) =>
-              _SeedError('$e', () => ref.invalidate(seedPurchasesProvider)),
+          error: (e, _) => _SeedError(
+            '$e',
+            () => ref.invalidate(
+              (widget.hatchery
+                  ? seedPurchasesProvider
+                  : farmSeedPurchasesProvider),
+            ),
+          ),
           data: (rows) {
             final p = rows.where((e) => e.id == widget.id).firstOrNull;
             if (p == null) {
@@ -1082,7 +1108,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen>
   @override
   Widget build(BuildContext context) {
     final ponds = ref.watch(pondsProvider);
-    final purchases = ref.watch(seedPurchasesProvider);
+    final purchases = ref.watch(farmSeedPurchasesProvider);
     final allPurchases = purchases.asData?.value ?? <SeedPurchase>[];
     final requestedPurchase = allPurchases
         .where((purchase) => purchase.id == widget.purchaseId)
@@ -1254,7 +1280,7 @@ class _StockPondScreenState extends ConsumerState<StockPondScreen>
               if (purchases.hasError)
                 _SeedError(
                   '${purchases.error}',
-                  () => ref.invalidate(seedPurchasesProvider),
+                  () => ref.invalidate(farmSeedPurchasesProvider),
                 ),
               if (available.isEmpty && purchases.hasValue)
                 EmptyState(

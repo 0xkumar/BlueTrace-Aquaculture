@@ -134,9 +134,8 @@ Future<void> pumpStoreManage(
                             farm: const FarmChoice('farm', 'Blue Farm'),
                             entry: editingEntry,
                           )
-                        : InventoryManageItemScreen(
-                            farm: const FarmChoice('farm', 'Blue Farm'),
-                            initialCategory: category ?? 'Feed',
+                        : const InventoryManageItemScreen(
+                            farm: FarmChoice('farm', 'Blue Farm'),
                           ),
                   ),
                 ),
@@ -156,6 +155,8 @@ Future<void> pumpStoreManage(
     await t.pump();
   }
   if (editingEntry == null && category != null) {
+    // This helper opens direct entry, then simulates the user's selection.
+    // Category-prefilled navigation is covered by store_category_navigation_test.
     await chooseStoreCategory(t, category);
   }
 }

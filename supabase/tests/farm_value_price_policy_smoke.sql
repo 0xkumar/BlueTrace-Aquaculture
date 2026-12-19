@@ -78,6 +78,11 @@ begin
     perform pg_temp.assert_farm_price(
       public.get_live_pond_stock_value('fa300000-0000-4000-8000-000000000001') is not distinct from band.value,
       format('India-only exact/fallback/cutoff policy at count %s',band.count_value));
+    perform pg_temp.assert_farm_price((select estimated_stock_value is not distinct from band.value
+      and valuation_count=band.count_value
+      and valuation_price_per_kg is not distinct from band.value/250
+      from public.get_pond_insight_financials('fa300000-0000-4000-8000-000000000001')),
+      format('Insights exposes the exact count and selected price at count %s',band.count_value));
   end loop;
   perform pg_temp.farm_price_estimate(50);
   select count(*) into snapshots_before from public.pond_metric_snapshots where pond_id='fa300000-0000-4000-8000-000000000001';

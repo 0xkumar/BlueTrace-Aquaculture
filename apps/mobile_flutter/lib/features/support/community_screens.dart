@@ -14,7 +14,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/theme.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/community_repository.dart';
-import '../../core/data/expert_repository.dart';
+import '../../core/data/community_topics.dart';
 import '../../core/widgets/role_nav.dart';
 import '../../core/widgets/page_navigation.dart';
 import 'question_text.dart';
@@ -149,7 +149,7 @@ class _CommunityFeedScreenState extends ConsumerState<CommunityFeedScreen>
         await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
       } else {
         await (await SharedPreferences.getInstance()).remove(
-          ExpertRepository.accountKey,
+          communityAccountKey,
         );
       }
       ref.invalidate(communityAccessProvider);
@@ -226,7 +226,7 @@ class _CommunityFeedScreenState extends ConsumerState<CommunityFeedScreen>
                     menuMaxHeight: 320,
                     icon: const Icon(Icons.keyboard_arrow_down, size: 18),
                     decoration: DiscussionPageDesign.input('All categories'),
-                    items: ['', ...expertTopics]
+                    items: ['', ...communityTopics]
                         .map(
                           (item) => DropdownMenuItem(
                             value: item,
@@ -601,7 +601,7 @@ class _CommunityComposeScreenState extends ConsumerState<CommunityComposeScreen>
   final body = TextEditingController();
   final form = GlobalKey<FormState>();
   final photos = <CommunityPhoto>[];
-  String topic = expertTopics.first, requestKey = const Uuid().v4();
+  String topic = communityTopics.first, requestKey = const Uuid().v4();
   bool busy = false, picking = false;
   String? error;
   String? draftKey;
@@ -778,7 +778,7 @@ class _CommunityComposeScreenState extends ConsumerState<CommunityComposeScreen>
                     menuMaxHeight: 320,
                     icon: const Icon(Icons.keyboard_arrow_down, size: 20),
                     decoration: DiscussionPageDesign.input('Select a category'),
-                    items: expertTopics
+                    items: communityTopics
                         .map(
                           (item) =>
                               DropdownMenuItem(value: item, child: Text(item)),
@@ -1033,7 +1033,7 @@ class _CommunityEditPostScreenState
               initialValue: topic,
               style: SupportPageDesign.value,
               decoration: SupportPageDesign.input('Category'),
-              items: expertTopics
+              items: communityTopics
                   .map(
                     (name) => DropdownMenuItem(value: name, child: Text(name)),
                   )

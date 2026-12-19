@@ -87,6 +87,7 @@ void main() {
       await repo.purchase(
         InventoryPurchase(
           farmId: 'farm',
+          recordDate: today.subtract(const Duration(days: 10)),
           category: feed ? 'Feed' : 'Probiotics',
           name: feed ? 'CP' : 'Bio',
           brand: feed ? 'CP' : null,

@@ -114,15 +114,19 @@ Future<ProviderContainer> _pumpRoutes(
 
 String _metricValue(WidgetTester tester, String label) {
   if (label == 'Overview weight') {
-    final value = tester
+    final texts = tester
         .widgetList<Text>(
           find.descendant(
-            of: find.byKey(const ValueKey('pond-overview-weight')),
+            of: find.byKey(const ValueKey('pond-overview-weight-value')),
             matching: find.byType(Text),
           ),
         )
-        .elementAt(1);
-    return value.data ?? value.textSpan!.toPlainText();
+        .map((value) => value.data ?? value.textSpan!.toPlainText())
+        .join(' ');
+    final weight = RegExp(r'([0-9.]+)g').firstMatch(texts);
+    return weight == null
+        ? '—'
+        : '${double.parse(weight[1]!).toStringAsFixed(2)} g';
   }
   final card = tester
       .widgetList<MetricCard>(find.byType(MetricCard))
@@ -274,14 +278,7 @@ void main() {
       expect(overview, '6.33 g');
       expect(find.text('Expected Growth'), findsNothing);
       expect(find.text('Actual Growth'), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Text &&
-              widget.data?.replaceAll('\n', ' ') == 'Estimated Growth',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Shrimp Count'), findsOneWidget);
       await _openInsights(tester);
       expect(_metricValue(tester, 'Average shrimp weight'), overview);
       expect(find.text('Based on density & DOC'), findsOneWidget);
@@ -340,7 +337,7 @@ void main() {
   });
 
   testWidgets(
-    'refresh hides the earlier estimate until new protocol data arrives',
+    'refresh retains the dated estimate and labels it updating until new data arrives',
     (tester) async {
       final refreshed = Completer<PondInsightsData>();
       var calls = 0;
@@ -353,8 +350,8 @@ void main() {
       expect(_metricValue(tester, 'Overview weight'), '6.33 g');
       container.invalidate(pondInsightsProvider(pond.id));
       await tester.pump();
-      expect(_metricValue(tester, 'Overview weight'), '—');
-      expect(find.text('Loading weight'), findsOneWidget);
+      expect(_metricValue(tester, 'Overview weight'), '6.33 g');
+      expect(find.text('Updating cycle summary…'), findsOneWidget);
       refreshed.complete(_metrics(weight: 7.25));
       await tester.pumpAndSettle();
       expect(_metricValue(tester, 'Overview weight'), '7.25 g');
@@ -378,7 +375,7 @@ void main() {
     container.invalidate(pondInsightsProvider(pond.id));
     await tester.pumpAndSettle();
     expect(_metricValue(tester, 'Overview weight'), '—');
-    expect(find.text('Weight unavailable'), findsOneWidget);
+    expect(find.text('Estimates unavailable'), findsOneWidget);
     await _openInsights(tester);
     expect(find.text('Insights unavailable'), findsOneWidget);
     expect(find.text('6.33 g'), findsNothing);

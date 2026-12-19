@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/domain/farm_overview.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/role_nav.dart';
+import '../blogs/cultivation_blogs_screen.dart';
 import 'moon_phase_section.dart';
 import 'home_contact_footer.dart';
 
@@ -142,6 +143,10 @@ class CompactFarmerHome extends StatelessWidget {
                                   ),
                                 ],
                               ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                              child: CultivationBlogsSection(),
                             ),
                             const Padding(
                               padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -301,61 +306,20 @@ class _CompactOverview extends StatelessWidget {
         ? '—'
         : (format ?? number).format(value);
     final pondCount = totals?.pondCount ?? 0;
+    final valuedPondCount = totals?.valuedPondCount ?? 0;
     final retained = totals?.hasRetainedEstimates ?? false;
-    final valueDetail = totals?.runningValueRupees == null
-        ? 'Value unavailable'
-        : pondCount > 0 && totals?.above200PondCount == pondCount
-        ? 'No eligible ponds'
-        : '${totals?.valuedPondCount ?? 0} of $pondCount ponds valued';
     final valueExplanation = totals?.runningValueRupees == null
         ? 'Awaiting count, biomass or price'
         : '${totals?.valuedPondCount ?? 0} of $pondCount running ponds valued. '
               'Only ponds at or below 200 count are included.';
-    void explainValue() => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Estimated farm value',
-                style: _homeText.copyWith(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(valueDetail, style: _homeText.copyWith(fontSize: 16)),
-              const SizedBox(height: 8),
-              Text(
-                valueExplanation,
-                style: _homeText.copyWith(
-                  fontSize: 14,
-                  height: 1.5,
-                  color: AquaColors.muted,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'The total uses each eligible pond’s estimated biomass and '
-                'available reference price. Missing measurements or prices '
-                'can leave some ponds unvalued.',
-                style: _homeText.copyWith(fontSize: 14, height: 1.5),
-              ),
-              if (retained) ...[
-                const SizedBox(height: 12),
-                const Text('Update pond counts to refresh retained estimates.'),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+    final valueCoverage =
+        !loading &&
+            !failed &&
+            totals?.runningValueRupees != null &&
+            valuedPondCount > 0 &&
+            valuedPondCount < pondCount
+        ? '$valuedPondCount of $pondCount running ponds valued'
+        : null;
     return Material(
       key: const ValueKey('farm-overview-card'),
       color: AquaColors.brand,
@@ -454,7 +418,6 @@ class _CompactOverview extends StatelessWidget {
                       icon: Icons.currency_rupee_rounded,
                       detail: valueExplanation,
                       dense: dense,
-                      onTap: failed ? onRetry : explainValue,
                     ),
                   ];
                   return Wrap(
@@ -467,6 +430,22 @@ class _CompactOverview extends StatelessWidget {
                   );
                 },
               ),
+              if (valueCoverage != null) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    valueCoverage,
+                    key: const ValueKey('farm-value-coverage'),
+                    textAlign: TextAlign.right,
+                    style: _homeText.copyWith(
+                      fontSize: 11,
+                      height: 1.4,
+                      color: const Color(0xFFD9EFF3),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -483,12 +462,10 @@ class _HomeMetric extends StatelessWidget {
     required this.detail,
     required this.dense,
     this.unit = '',
-    this.onTap,
   });
   final String label, value, unit, detail;
   final IconData icon;
   final bool dense;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -499,7 +476,6 @@ class _HomeMetric extends StatelessWidget {
       borderRadius: BorderRadius.circular(11),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: dense ? 69 : 70),
           child: Padding(
@@ -526,14 +502,6 @@ class _HomeMetric extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onTap != null) ...[
-                      const SizedBox(width: 2),
-                      const Icon(
-                        Icons.info_outline_rounded,
-                        color: AquaColors.brand,
-                        size: 12,
-                      ),
-                    ],
                   ],
                 ),
                 SizedBox(height: dense ? 3 : 5),
@@ -635,11 +603,11 @@ class _HomeTools extends StatelessWidget {
   final bool compact;
   static const _tools = [
     ('Ponds', Icons.waves_rounded, '/farmer/ponds'),
-    ('Reports', Icons.summarize_outlined, '/farmer/reports'),
+    ('Store', Icons.inventory_2_outlined, '/farmer/inventory'),
     ('Pond History', Icons.history_outlined, '/farmer/pond-history'),
-    ('Today prices', Icons.currency_rupee_rounded, '/farmer/today-prices'),
+    ('Reports', Icons.summarize_outlined, '/farmer/reports'),
     ('Hatcheries', Icons.water_drop_outlined, '/farmer/hatcheries'),
-    ('Farm Guide', Icons.shield_outlined, '/farmer/events-safety'),
+    ('Prices', Icons.currency_rupee_outlined, '/farmer/today-prices'),
     ('News', Icons.newspaper_outlined, '/farmer/news'),
     ('Calculator', Icons.calculate_outlined, '/farmer/calculator'),
   ];
@@ -717,95 +685,109 @@ class _CompactHarvestBanner extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final height =
         (compact
-            ? 96.0
+            ? 108.0
             : dense
-            ? 100.0
-            : 108.0) *
+            ? 112.0
+            : 120.0) *
         scale.clamp(1.0, 2.5);
-    return Semantics(
-      button: true,
-      label: 'Explore Harvest Support for harvest pricing and finding a buyer',
-      child: Material(
-        key: const ValueKey('home-harvest-banner'),
-        color: AquaColors.brand,
-        borderRadius: BorderRadius.circular(13),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => context.push('/farmer/harvest-support'),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: height),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Best harvest price',
-                            style: _homeText.copyWith(
-                              color: Colors.white,
-                              fontSize: compact ? 17 : 18,
-                              height: 1.25,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -.4,
-                            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep the current photo width with the taller Subtle banner.
+        // Larger text retains its previous photo width and wrapping behavior.
+        final photoWidth = scale > 1
+            ? (MediaQuery.sizeOf(context).width <= 360 ? 90.0 : 108.0)
+            : (constraints.maxWidth * .44).clamp(
+                0.0,
+                (constraints.maxWidth - 180).clamp(0.0, double.infinity),
+              );
+        return Semantics(
+          button: true,
+          label:
+              'Explore Harvest Support for harvest pricing and finding a buyer',
+          child: Material(
+            key: const ValueKey('home-harvest-banner'),
+            color: const Color(0xFFEAF5F5),
+            borderRadius: BorderRadius.circular(13),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.push('/farmer/harvest-support'),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: height),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
                           ),
-                          const SizedBox(height: 5),
-                          Text(
-                            'Get help finding a buyer.',
-                            style: _homeText.copyWith(
-                              fontSize: 12,
-                              height: 1.4,
-                              color: AquaColors.brandSoft,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  'Explore support',
-                                  style: _homeText.copyWith(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    height: 1.4,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                              Text(
+                                'Best harvest price',
+                                style: _homeText.copyWith(
+                                  color: AquaColors.brand,
+                                  fontSize: compact ? 17 : 18,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.4,
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
-                                color: Colors.white,
-                                size: 16,
+                              const SizedBox(height: 5),
+                              Text(
+                                'Get help finding a buyer.',
+                                style: _homeText.copyWith(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: const Color(0xFF42616A),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Explore support',
+                                      style: _homeText.copyWith(
+                                        color: AquaColors.brand,
+                                        fontSize: 12,
+                                        height: 1.4,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    color: AquaColors.brand,
+                                    size: 16,
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Image.asset(
+                        'assets/images/harvest-support-hero.webp',
+                        width: photoWidth,
+                        height: height,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.center,
+                        excludeFromSemantics: true,
+                      ),
+                    ],
                   ),
-                  Image.asset(
-                    'assets/images/harvest-support-hero.webp',
-                    width: MediaQuery.sizeOf(context).width <= 360 ? 90 : 108,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.center,
-                    excludeFromSemantics: true,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

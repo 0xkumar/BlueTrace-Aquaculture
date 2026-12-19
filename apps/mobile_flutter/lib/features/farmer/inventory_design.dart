@@ -27,6 +27,7 @@ class InventoryPage extends StatelessWidget {
     this.backgroundColor = InventoryPalette.background,
     this.actions = const [],
     this.bottomNavigationBar,
+    this.toolbarHeight,
   });
   final String title;
   final String? subtitle;
@@ -35,6 +36,7 @@ class InventoryPage extends StatelessWidget {
   final Color backgroundColor;
   final List<Widget> actions;
   final Widget? bottomNavigationBar;
+  final double? toolbarHeight;
   final Widget child;
   @override
   Widget build(BuildContext context) {
@@ -134,12 +136,14 @@ class InventoryPage extends StatelessWidget {
             systemNavigationBarIconBrightness: Brightness.dark,
           ),
           elevation: 0,
-          toolbarHeight: warehouseHeader
-              ? (MediaQuery.textScalerOf(context).scale(20) * 1.3 +
-                        MediaQuery.textScalerOf(context).scale(13) * 1.3 +
-                        24)
-                    .clamp(80.0, double.infinity)
-              : 74,
+          toolbarHeight:
+              toolbarHeight ??
+              (warehouseHeader
+                  ? (MediaQuery.textScalerOf(context).scale(20) * 1.3 +
+                            MediaQuery.textScalerOf(context).scale(13) * 1.3 +
+                            24)
+                        .clamp(80.0, double.infinity)
+                  : 74),
           leadingWidth: warehouseHeader ? 64 : null,
           leading: warehouseHeader && back != null
               ? Padding(
@@ -211,10 +215,16 @@ class InventoryPage extends StatelessWidget {
 
 /// Consistent bottom action sizing on Store home and Warehouse stock.
 class StoreRecordAction extends StatelessWidget {
-  const StoreRecordAction({super.key, required this.onPressed, this.buttonKey});
+  const StoreRecordAction({
+    super.key,
+    required this.onPressed,
+    this.buttonKey,
+    this.label = 'Add a Store Record',
+  });
 
   final VoidCallback onPressed;
   final Key? buttonKey;
+  final String label;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -226,14 +236,12 @@ class StoreRecordAction extends StatelessWidget {
     child: FilledButton(
       key: buttonKey,
       onPressed: onPressed,
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.add, size: 20),
-          SizedBox(width: 8),
-          Flexible(
-            child: Text('Add a Store Record', textAlign: TextAlign.center),
-          ),
+          const Icon(Icons.add, size: 20),
+          const SizedBox(width: 8),
+          Flexible(child: Text(label, textAlign: TextAlign.center)),
         ],
       ),
     ),

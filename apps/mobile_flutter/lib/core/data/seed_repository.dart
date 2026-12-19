@@ -1,4 +1,6 @@
 import 'session_provider.dart';
+import 'farm_local_data.dart';
+import 'farm_workspace.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,8 +14,16 @@ String speciesCode(Species value) =>
     value == Species.tiger ? 'TIGER' : 'VANNAMEI';
 
 class FarmChoice {
-  const FarmChoice(this.id, this.name);
+  const FarmChoice(
+    this.id,
+    this.name, {
+    this.role = 'OWNER',
+    this.location = '',
+    this.permission = 'WRITE',
+  });
   final String id, name;
+  final String role, location, permission;
+  bool get isOwner => role == 'OWNER';
 }
 
 class SeedStock {
@@ -187,6 +197,11 @@ final seedFarmsProvider = FutureProvider(
 final seedPurchasesProvider = FutureProvider(
   (ref) => ref.watch(seedRepositoryProvider).purchases(),
 );
+final farmSeedPurchasesProvider = FutureProvider((ref) async {
+  final farm = await ref.watch(activeFarmProvider.future);
+  if (farm == null) return <SeedPurchase>[];
+  return ref.watch(seedRepositoryProvider).purchases(farmId: farm.id);
+});
 final seedStocksProvider = FutureProvider.family<List<SeedStock>, String>(
   (ref, id) => ref.watch(seedRepositoryProvider).stocks(id),
 );
@@ -219,35 +234,56 @@ class SeedRepository {
   Future<List<FarmChoice>> farms() async {
     if (demo) {
       final prefs = await SharedPreferences.getInstance();
-      return [
-        FarmChoice(
-          prefs.getString('aqualedger.demo.active-farm-id.v1') ?? 'demo-farm',
-          prefs.getString(farmKey) ?? 'My demo farm',
-        ),
-      ];
+      return (await FarmWorkspaceRepository.demoFarms(prefs))
+          .map(
+            (farm) => FarmChoice(
+              farm['id'] as String,
+              farm['name'] as String,
+              location: farm['location'] as String? ?? '',
+            ),
+          )
+          .toList();
     }
+    await FarmLocalData.recoverPending(db);
     final rows = await db
         .from('farms')
-        .select('id,name')
-        .eq('owner_user_id', db.auth.currentUser!.id)
+        .select(
+          'id,name,location_text,owner_user_id,farm_members(user_id,role,status,default_permission_level)',
+        )
         .isFilter('archived_at', null)
         .order('name');
-    return rows.map((e) => FarmChoice(e['id'], e['name'])).toList();
+    final uid = db.auth.currentUser!.id;
+    return rows.map((e) {
+      final member = (e['farm_members'] as List? ?? [])
+          .where((m) => m['user_id'] == uid && m['status'] == 'ACTIVE')
+          .firstOrNull;
+      return FarmChoice(
+        e['id'],
+        e['name'],
+        role: e['owner_user_id'] == uid
+            ? 'OWNER'
+            : member?['role'] as String? ?? 'WORKER',
+        permission: member?['default_permission_level'] as String? ?? 'WRITE',
+        location: e['location_text'] as String? ?? '',
+      );
+    }).toList();
   }
 
-  Future<List<SeedPurchase>> purchases() async {
+  Future<List<SeedPurchase>> purchases({String? farmId}) async {
     if (!demo) {
-      final rows = await db
+      var query = db
           .from('seed_agreements')
           .select(
             '*,hatchery_profiles(company_name),pond_seed_stockings(*),seed_pond_allocations(id)',
-          )
-          .order('created_at', ascending: false);
+          );
+      if (farmId != null) query = query.eq('farm_id', farmId);
+      final rows = await query.order('created_at', ascending: false);
       return rows.map(SeedPurchase.new).toList();
     }
     final rows = await _read(purchaseKey);
     final entries = await _read(stockKey);
     return rows.reversed
+        .where((row) => farmId == null || row['farm_id'] == farmId)
         .map(
           (e) => SeedPurchase({
             ...e,

@@ -101,7 +101,7 @@ class _StorePlPurchaseFormState extends ConsumerState<StorePlPurchaseForm>
   final _landedCost = TextEditingController(text: '0.00');
   final _effectivePrice = TextEditingController(text: '0');
   late DateTime _date = storePlToday();
-  bool _paise = false;
+  bool _paise = true;
   bool _busy = false;
   bool _showValidation = false;
   bool _updating = false;
@@ -129,6 +129,8 @@ class _StorePlPurchaseFormState extends ConsumerState<StorePlPurchaseForm>
     _date = widget.initialDate ?? storePlToday();
     final entry = widget.editingEntry;
     if (entry != null) {
+      // Saved purchase prices are in rupees, including older records.
+      _paise = false;
       _date = entry.recordDate ?? storePlToday();
       _purchased.text = '${entry.purchasedPl}';
       _bonus.text = '${entry.bonusPl}';
